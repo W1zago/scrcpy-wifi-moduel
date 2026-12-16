@@ -11,6 +11,112 @@
   let toastTimeout = null;
   // Непідписані (живі IP без даних ADB) сховані, поки юзер не попросить
   let showUnsigned = false;
+  let recent = [];
+
+  // Вибір якості пам'ятаємо між запусками
+  const qualitySelect = document.getElementById('quality-select');
+  try {
+    const saved = localStorage.getItem('quality');
+    if (qualitySelect && saved) qualitySelect.value = saved;
+  } catch (e) { /* localStorage недоступний — не страшно */ }
+  qualitySelect?.addEventListener('change', () => {
+    try { localStorage.setItem('quality', qualitySelect.value); } catch (e) { /* ignore */ }
+  });
+  const quality = () => (qualitySelect ? qualitySelect.value : 'auto');
+
+  function connectTo(ip, port, label) {
+    hideError();
+    showToast(label || `Підключення до ${ip}:${port}...`);
+    if (api) api.connectDevice(ip, port, quality());
+  }
+
+  function pairWith(ip, port, code) {
+    hideError();
+    showToast(`Парування з ${ip}:${port}...`);
+    if (api) api.pairDevice(ip, port, code, quality());
+  }
+
+  // Помилка лишається на екрані, поки її не закрили або не почали нову спробу
+  function showError(title, text) {
+    const banner = document.getElementById('error-banner');
+    if (!banner) return;
+    document.getElementById('error-title').textContent = title;
+    document.getElementById('error-text').textContent = text || '';
+    banner.classList.remove('hidden');
+    banner.classList.add('flex');
+  }
+
+  function hideError() {
+    const banner = document.getElementById('error-banner');
+    if (!banner) return;
+    banner.classList.add('hidden');
+    banner.classList.remove('flex');
+  }
+  document.getElementById('error-close')?.addEventListener('click', hideError);
+
+  function timeAgo(ts) {
+    if (!ts) return '';
+    const sec = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (sec < 60) return 'щойно';
+    if (sec < 3600) return `${Math.floor(sec / 60)} хв тому`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)} год тому`;
+    return `${Math.floor(sec / 86400)} дн тому`;
+  }
+
+  function renderRecent() {
+    const section = document.getElementById('recent-section');
+    const list = document.getElementById('recent-list');
+    if (!section || !list) return;
+    if (!recent.length) {
+      section.classList.add('hidden');
+      section.classList.remove('flex');
+      list.innerHTML = '';
+      return;
+    }
+    section.classList.remove('hidden');
+    section.classList.add('flex');
+    list.innerHTML = recent.map((raw) => {
+      const d = escapeDevice(raw);
+      return `
+        <div class="device-card-lift bg-card rounded-lg border border-bordercol px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-accent-light flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[18px]">history</span>
+            </div>
+            <div class="flex flex-col min-w-0">
+              <span class="text-sm font-semibold text-white truncate">${d.name || 'Android Device'}</span>
+              <span class="text-xs font-mono text-dim">${d.ip}:${d.port} <span class="font-sans">• ${escapeHtml(timeAgo(raw.last_connected))}</span></span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button class="forget-btn no-drag w-8 h-8 rounded-md text-dim hover:text-white hover:bg-white/5 flex items-center justify-center" title="Забути пристрій" data-ip="${d.ip}">
+              <span class="material-symbols-outlined text-[16px]">delete</span>
+            </button>
+            <button class="recent-connect-btn no-drag h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95"
+                    data-ip="${d.ip}" data-port="${d.port}">
+              <span>Підключити</span>
+              <span class="material-symbols-outlined text-[15px]">bolt</span>
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+
+    list.querySelectorAll('.recent-connect-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const { ip, port } = e.currentTarget.dataset;
+        // Якщо порт змінився (перезавантаження телефону) — бекенд підбере новий сам
+        connectTo(ip, parseInt(port, 10), `Підключення до ${ip}... (порт підберу, якщо змінився)`);
+      });
+    });
+    list.querySelectorAll('.forget-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        recent = recent.filter(d => d.ip !== ip);
+        renderRecent();
+        if (api && api.forgetDevice) api.forgetDevice(ip);
+      });
+    });
+  }
 
   // Helper: Toast повідомлення
   function showToast(text, isError = false) {
@@ -205,12 +311,7 @@
     container.querySelectorAll('.connect-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const button = e.currentTarget;
-        const ip = button.dataset.ip;
-        const port = parseInt(button.dataset.port, 10);
-        showToast(`Підключення до ${ip}:${port}...`);
-        if (api) {
-          api.connectDevice(ip, port);
-        }
+        connectTo(button.dataset.ip, parseInt(button.dataset.port, 10));
       });
     });
 
@@ -220,10 +321,7 @@
       btn.addEventListener('click', (e) => {
         const button = e.currentTarget;
         const ip = button.dataset.ip;
-        showToast(`Шукаю порти на ${ip}... (до ~20с)`);
-        if (api) {
-          api.connectDevice(ip, 0);
-        }
+        connectTo(ip, 0, `Шукаю порти на ${ip}... (до ~20с)`);
       });
     });
 
@@ -255,10 +353,7 @@
           return;
         }
 
-        showToast(`Парування з ${ip}:${port}...`);
-        if (api) {
-          api.pairDevice(ip, port, code);
-        }
+        pairWith(ip, port, code);
       });
     });
   }
@@ -306,25 +401,57 @@
 
     api.onConnectResult((result) => {
       if (result.success) {
+        hideError();
         const extra = result.scrcpy ? ' — відкриваю scrcpy...' : '';
         showToast(`✓ Підключено до ${result.name || result.ip + ':' + result.port}${extra}`);
       } else {
-        showToast(`✗ Помилка підключення: ${result.error || 'не вдалося'}`, true);
+        showToast('✗ Не вдалося підключитись', true);
+        showError(`Не вдалося підключитись до ${result.ip}${result.port ? ':' + result.port : ''}`,
+                  result.error || 'Невідома помилка.');
       }
     });
 
     api.onPairResult((result) => {
       if (result.success) {
+        hideError();
         showToast(`✓ Успішно спаровано з ${result.ip}:${result.port}!`);
       } else {
-        showToast(`✗ Помилка парування: ${result.error || 'перевірте код'}`, true);
+        showToast('✗ Парування не вдалося', true);
+        showError(`Парування з ${result.ip}:${result.port} не вдалося`,
+                  result.error || 'Перевірте код.');
       }
     });
 
     if (api.onError) {
       api.onError((err) => {
         console.error('[Python Error]', err);
-        showToast(`Помилка: ${err.message || err}`, true);
+        showError('Помилка', (err && err.message) || String(err));
+      });
+    }
+
+    if (api.onHistory) {
+      api.onHistory((list) => {
+        recent = Array.isArray(list) ? list : [];
+        renderRecent();
+      });
+    }
+
+    // Стан сесії scrcpy: обрив Wi-Fi -> автоперепідключення
+    if (api.onSession) {
+      api.onSession((info) => {
+        const el = document.getElementById('link-status');
+        if (!info) return;
+        if (info.state === 'reconnecting') {
+          if (el) el.textContent = `Перепідключення (${info.attempt || 1})...`;
+          showToast(`Зв'язок з ${info.ip} обірвався — перепідключаюсь...`, true);
+        } else if (info.state === 'reconnected') {
+          if (el) el.textContent = 'Перепідключено';
+          showToast(`✓ Знову на зв'язку: ${info.ip}:${info.port}`);
+        } else if (info.state === 'lost') {
+          if (el) el.textContent = "Зв'язок втрачено";
+          showError(`Телефон ${info.ip} не повернувся`,
+                    'Перевірте Wi-Fi і Бездротове налагодження на телефоні, потім натисніть «Оновити».');
+        }
       });
     }
   }
@@ -404,11 +531,9 @@
     }
 
     if (code && code.length >= 6) {
-      showToast(`Парування з ${ip}:${port}...`);
-      if (api) api.pairDevice(ip, port, code);
+      pairWith(ip, port, code);
     } else {
-      showToast(`Підключення до ${ip}:${port}...`);
-      if (api) api.connectDevice(ip, port);
+      connectTo(ip, port);
     }
   });
 

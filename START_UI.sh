@@ -24,7 +24,7 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-# --- 1) Node <18 не потягне Electron 28 / npm install ---
+# --- 1) Node <18 не потягне Electron / npm install ---
 if command -v node >/dev/null 2>&1; then
   NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)
   if [ "${NODE_MAJOR:-0}" -lt 18 ] 2>/dev/null; then
@@ -38,7 +38,7 @@ fi
 
 repair_electron_manual() {
   # Ручне дотягування бінарника Electron без npm-хуків.
-  # Навіщо: Node 24/26 ламає вбудований extract-zip в Electron 28
+  # Навіщо: Node 24/26 ламає вбудований extract-zip в Electron
   # (після install в dist/ лишається тільки locales/, бінарника нема),
   # а npm 12 ще й ріже postinstall. Качаємо офіційний zip з GitHub
   # через python3-stdlib (curl/unzip не потрібні) і розпаковуємо самі.
@@ -120,7 +120,7 @@ install_ui_deps() {
       echo "[UI] Trying manual node install.js..."
       node node_modules/electron/install.js || true
     fi
-    # Node 24/26 + Electron 28: install.js відпрацьовує мовчки, а в dist/
+    # Node 24/26 + Electron: install.js відпрацьовує мовчки, а в dist/
     # лишається тільки locales/. Дотягуємо офіційний zip самі.
     if [ ! -x "node_modules/electron/dist/electron" ]; then
       repair_electron_manual || true
@@ -137,7 +137,7 @@ install_ui_deps() {
     echo "[UI] Manually: cd ui && rm -rf node_modules package-lock.json && npm install"
     echo "[UI] npm 12: npm approve-scripts electron && npm install"
     echo "[UI] (old syntax: npm install-scripts approve electron && npm install)"
-    echo "[UI] Node 26 breaks Electron 28 extraction (extract-zip): install Node 20 LTS"
+    echo "[UI] Node 26 breaks Electron extraction (extract-zip): install Node 20 LTS"
     echo "[UI] via nvm (nvm install 20 && nvm use 20) and repeat install."
     echo "[UI] Or system Electron from Arch: sudo pacman -S electron"
     return 1
@@ -178,7 +178,7 @@ echo "[UI] Exit code: $RC"
 if [ "$RC" -ne 0 ]; then
   echo "[UI] If no window appeared - see lines above with [UI-ERR]/libnss/libatk."
   echo "[UI] Diagnostics: ./START.sh check"
-  echo "[UI] Fallback without Electron: python3 tools/auto_run.py --mode auto (tkinter window)"
+  echo "[UI] Fallback without Electron: python3 tools/auto_run.py --no-gui (console)"
   if command -v pacman >/dev/null 2>&1; then
     echo "[UI] Need tk: sudo pacman -S --needed tk"
   else

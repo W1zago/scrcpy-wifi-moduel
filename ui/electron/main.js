@@ -168,6 +168,8 @@ function setupBackendCommunication() {
       'status-update',
       'connect-result',
       'pair-result',
+      'history',
+      'session',
       'error'
     ];
 
@@ -177,6 +179,22 @@ function setupBackendCommunication() {
         deliverToWindow(ev, data);
       });
     }
+
+    // Бекенд впав — кажемо про це у вікні, а не мовчки «вічний скан»
+    let quitting = false;
+    app.on('before-quit', () => { quitting = true; });
+    bridge.on('exit', (code) => {
+      if (quitting || code === 0) return;
+      deliverToWindow('error', {
+        message: `Python backend stopped (code ${code}). Check that Python 3 is installed; ` +
+                 'details: START.bat check / ./START.sh check'
+      });
+    });
+    bridge.on('python-error', (text) => {
+      if (/Traceback|Error:/.test(String(text))) {
+        deliverToWindow('error', { message: String(text).split('\n').slice(-1)[0] });
+      }
+    });
 
     bridge.start();
   }
@@ -192,12 +210,20 @@ ipcMain.handle('scan-devices', async () => {
   sendToPython({ type: 'scan' });
 });
 
-ipcMain.handle('connect-device', async (event, { ip, port }) => {
-  sendToPython({ type: 'connect', ip, port });
+ipcMain.handle('connect-device', async (event, { ip, port, quality }) => {
+  sendToPython({ type: 'connect', ip, port, quality: quality || 'auto' });
 });
 
-ipcMain.handle('pair-device', async (event, { ip, port, code }) => {
-  sendToPython({ type: 'pair', ip, port, code });
+ipcMain.handle('pair-device', async (event, { ip, port, code, quality }) => {
+  sendToPython({ type: 'pair', ip, port, code, quality: quality || 'auto' });
+});
+
+ipcMain.handle('forget-device', async (event, { ip }) => {
+  sendToPython({ type: 'forget', ip });
+});
+
+ipcMain.handle('request-history', async () => {
+  sendToPython({ type: 'history' });
 });
 
 // Window controls

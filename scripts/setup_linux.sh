@@ -3,7 +3,7 @@
 # Arch via pacman).
 # Run:  bash scripts/setup_linux.sh
 # What it does:
-#   1. Installs: python3, tkinter bindings, cmake, C++ compiler,
+#   1. Installs: python3, cmake, C++ compiler,
 #      adb, scrcpy, Node.js LTS 18+, usbip tools + Electron sys-libs
 #   2. Loads vhci-hcd kernel module (virtual USB, no Test Signing needed)
 #   3. adb start-server + adb devices (check)
@@ -29,18 +29,18 @@ elif command -v pacman >/dev/null 2>&1; then
   PM="pacman"
 else
   warn "Neither apt-get nor pacman found — this script targets Debian/Ubuntu and Arch."
-  echo "[AUTO] Install manually: python3 (+tk), cmake, C++ compiler,"
+  echo "[AUTO] Install manually: python3, cmake, C++ compiler,"
   echo "[AUTO]   adb (android-tools), scrcpy, nodejs LTS 18+, npm, usbip tools"
   exit 1
 fi
 
-# Electron 28 системні бібліотеки (без них вікно падає з
+# Electron системні бібліотеки (без них вікно падає з
 # "error while loading shared libraries: libnss3.so" і т.д.)
 ELECTRON_DEPS_APT="libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 libatspi2.0-0"
 ELECTRON_DEPS_PACMAN="nss atk at-spi2-atk cups libdrm libxkbcommon libxcomposite libxdamage libxfixes libxrandr mesa alsa-lib pango cairo"
 
 ensure_node18_apt() {
-  # apt з коробки дає Node 12 (Ubuntu 22.04) — для Electron 28 треба 18+.
+  # apt з коробки дає Node 12 (Ubuntu 22.04) — для Electron треба 18+.
   # Якщо node вже 18+ — нічого не робимо.
   if command -v node >/dev/null 2>&1; then
     MAJ=$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)
@@ -70,7 +70,7 @@ if [ "$PM" = "apt" ]; then
   $SUDO apt-get update
   ensure_node18_apt || true
   # shellcheck disable=SC2086
-  $SUDO apt-get install -y python3 python3-tk cmake build-essential \
+  $SUDO apt-get install -y python3 cmake build-essential \
     android-tools-adb scrcpy nodejs linux-tools-generic $ELECTRON_DEPS_APT
   # npm інколи йде окремим пакетом в мінімальних образах
   if ! command -v npm >/dev/null 2>&1; then
@@ -79,23 +79,17 @@ if [ "$PM" = "apt" ]; then
   fi
 else
   # shellcheck disable=SC2086
-  $SUDO pacman -S --needed --noconfirm python tk cmake base-devel \
+  $SUDO pacman -S --needed --noconfirm python cmake base-devel \
     android-tools scrcpy nodejs npm usbip $ELECTRON_DEPS_PACMAN
 fi
 
 for t in python3 cmake adb scrcpy node npm; do
   if command -v "$t" >/dev/null 2>&1; then ok "$t installed ($($t --version 2>&1 | head -n1))."; else warn "$t still missing."; fi
 done
-# tkinter окремо — без нього вікна не буде, тільки консоль
-if python3 -c "import tkinter" 2>/dev/null; then
-  ok "python3-tk (tkinter) OK."
-else
-  warn "tkinter MISSING - no window will appear. Install it: sudo apt-get install -y python3-tk  (Arch: sudo pacman -S --needed tk)"
-fi
 if command -v node >/dev/null 2>&1; then
   MAJ=$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)
   if [ "${MAJ:-0}" -lt 18 ] 2>/dev/null; then
-    warn "node $(node --version) < 18 - Electron 28 / npm install may fail. Install LTS from https://nodejs.org"
+    warn "node $(node --version) < 18 - Electron / npm install may fail. Install LTS from https://nodejs.org"
   fi
 fi
 

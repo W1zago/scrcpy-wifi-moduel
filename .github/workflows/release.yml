@@ -55,8 +55,13 @@ jobs:
       - name: Run tests (CTest)
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Python syntax check
-        run: python -m py_compile tools/auto_run.py tools/updater.py scripts/package_release.py
+      - name: Python lint (pyflakes)
+        run: |
+          python -m pip install --disable-pip-version-check pyflakes
+          python -m pyflakes tools scripts/package_release.py
+
+      - name: Python tests
+        run: python -m unittest discover -s tests/python -v
 
       - name: Package release archive
         run: python scripts/package_release.py --platform ${{ matrix.platform }} --out dist/${{ matrix.archive }}

@@ -6,6 +6,9 @@
 #   2. Перевірка testsigning (підказка команди, reboot НЕ робить сам без --allow-reboot)
 #   3. Скачування+встановлення usbip-win2 (vhci.sys) якщо його нема
 #   4. adb start-server + adb devices (перевірка)
+# Кроки 2-3 (testsigning, драйвер vhci) потрібні ТІЛЬКИ для ЕКСПЕРИМЕНТАЛЬНОГО
+# віртуального USB (auto_run.py --experimental-usb). Для звичайного scrcpy по Wi-Fi
+# запускайте з -SkipDriver: драйвер ставити не треба.
 
 param(
   [switch]$AllowReboot,

@@ -6,8 +6,16 @@
   <img src="https://img.shields.io/badge/scrcpy-compatible-brightgreen.svg?style=flat-square" alt="Scrcpy" height="20">
 </p>
 
-> **Virtual USB-over-IP Cable Bridge for scrcpy**  
-> High-performance transport layer that relays ADB & USB packets over Wi-Fi, emulating a physical USB Android connection on Windows Host.
+> **Wireless scrcpy launcher + experimental Virtual USB-over-IP bridge**  
+> Finds Android phones on the network, pairs them over Wi-Fi and starts scrcpy in one click.
+> The virtual USB cable layer is **experimental** (see below).
+
+> [!WARNING]
+> **Virtual USB cable (C++ `agent_receiver` / `agent_sender`, VHCI) is experimental — a proof of concept.**
+> It is not used for normal screen mirroring and does not work end to end yet:
+> the VHCI driver integration is disabled by default (`ENABLE_VHCI=OFF`), the phone-side
+> sender is a stub, URB data is not handed to the driver, and FEC/jitter handling is incomplete.
+> Everything you actually use day to day — discovery, pairing, scrcpy over Wi-Fi — works **without it**.
 
 ---
 
@@ -21,7 +29,7 @@
 
 - ⚡ **Zero-Configuration Launcher**: Auto-detects local Android devices, handles IP lookup, and starts `scrcpy` in one step.
 - 📶 **Wireless ADB Pairing (Android 11+)**: Built-in mDNS discovery for automatic pairing and instant reconnection without requiring initial USB cabling.
-- 🎯 **Virtual USB Emulation**: Emulates host-side USB device bindings to maintain reliable communication.
+- 🧪 **Virtual USB Emulation (experimental)**: Proof-of-concept USB-over-IP bridge; not required and not used for normal mirroring.
 - 📊 **Adaptive Streaming & Telemetry**: Dynamic network analysis (ping, jitter, loss measurement) that auto-adjusts bitrate, resolution, and frame rates for Wi-Fi hotspots or unstable networks.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🧪 **Simulation Mode**: Integrated test environment with mock ADB daemons for testing without physical hardware.
@@ -29,6 +37,11 @@
 ---
 
 ## 🏗️ Principle of Operation
+
+> [!NOTE]
+> The diagrams below describe the **target design** of the virtual USB cable, which is
+> **experimental** and not complete. In practice scrcpy connects to the phone over plain
+> ADB-over-TCP (wireless debugging); the VHCI / URB steps are not in that path.
 
 `scrcpy-wifi-module` orchestrates the complete lifecycle of a virtual USB-over-IP connection through three main layers: discovery & telemetry, virtual host driver emulation, and client execution.
 
@@ -99,9 +112,9 @@ sequenceDiagram
 - **Host OS**: Windows 10/11 (64-bit) or Linux (Debian/Ubuntu, Arch — see [6. Linux](#6-linux-debianubuntu-and-arch))
 - **Dependencies**:
   - `Python 3.8+`
-  - `CMake 3.15+`
   - `scrcpy` and `adb` available in system `PATH`
   - `Node.js LTS` (optional, only for the CyberDeck Electron window)
+  - `CMake 3.15+` and a C++ compiler — **only** for the experimental virtual USB (`--experimental-usb`)
 
 ---
 
@@ -142,9 +155,26 @@ python tools/auto_run.py --pair-code 123456
 # Force quality profile (Ideal for 2.4 GHz Wi-Fi / Hotspots)
 python tools/auto_run.py --quality low
 
-# Run simulation test environment (No phone connected)
+# EXPERIMENTAL: build and run the C++ virtual USB agents
+python tools/auto_run.py --experimental-usb
+
+# EXPERIMENTAL: virtual USB simulation without a phone (fake adbd)
 python tools/auto_run.py --mode demo
 ```
+
+By default the program connects to the phone over Wi-Fi and starts plain
+`scrcpy` over TCP. If Wi-Fi drops during a session, scrcpy is restarted
+automatically once the phone is reachable again (the new Wireless debugging
+port is picked up via mDNS); close the scrcpy window to finish.
+
+#### In the window
+
+- **Recent** — phones you connected before, one click to connect again
+  (if the port changed after a reboot, it is found automatically).
+- **Quality** — `auto` (picked from ping to the phone), `High`, `Balance`, `Speed`;
+  the choice is remembered.
+- Errors stay on screen with the reason and what to do
+  (wrong pairing code, port closed, phone on another network, not authorized...).
 
 ---
 
@@ -166,9 +196,10 @@ Option 2 — no git: on the repository page click
 
 | Program | Why | How to install |
 |---|---|---|
-| Python 3.10+ | Runs `START.bat` | From [python.org](https://www.python.org/downloads/): during setup keep **Add python.exe to PATH** and **tcl/tk and IDLE** checked (without the second one the fallback window won't work) |
-| Node.js LTS | CyberDeck window (Electron UI) | From [nodejs.org](https://nodejs.org/) |
-| adb, scrcpy, cmake | Phone connection and screen | Installed **automatically**: `START.bat install` (via winget), or manually: `winget install Google.PlatformTools`, `winget install Genymobile.scrcpy`, `winget install Kitware.CMake` |
+| Python 3.10+ | Runs `START.bat` | From [python.org](https://www.python.org/downloads/): during setup keep **Add python.exe to PATH** checked |
+| Node.js LTS | CyberDeck window (Electron UI) | From [nodejs.org](https://nodejs.org/). Without it the program works in the console |
+| adb, scrcpy | Phone connection and screen | Installed **automatically**: `START.bat install` (via winget), or manually: `winget install Google.PlatformTools`, `winget install Genymobile.scrcpy` |
+| cmake, C++ compiler | 🧪 Only for the experimental virtual USB (`--experimental-usb`) | `winget install Kitware.CMake` + Visual Studio Build Tools (C++) |
 
 For the CyberDeck window, install its dependencies once
 (the program offers to do it on first launch, or do it manually):
@@ -247,22 +278,21 @@ START.bat check
 ```
 
 Shows what is present/missing: `adb`, `scrcpy`, `cmake`, the C++ compiler,
-and the **windows (GUI)** block — `tkinter`, `electron`, `node`, `npm`.
+and the **window (GUI)** block — `electron`, `node`, `npm`.
 
 Typical problems:
 
 - **No window, console only** — look for the `Window skipped: ...`
-  line in the console, it states the exact reason. Most common: this Python
-  has no tkinter (reinstall Python from python.org with `tcl/tk and IDLE`).
-- **CyberDeck won't start** — run `cd ui` → `npm install`
-  (requires Node.js LTS). Without it the fallback tkinter window is used.
+  line in the console, it states the exact reason. Most common: no
+  `ui/node_modules` — run `cd ui` → `npm install` (requires Node.js LTS).
+  Without the window everything works in the console.
 - **Phone not found** — make sure the PC and the phone share one Wi-Fi
   network and "Wireless debugging" is on (Android 11+).
   `START.bat --scan` also helps.
 
 > **About the C++ compiler (MSVC) and the VHCI driver**: only needed for the
-> "virtual USB cable" feature. Plain screen mirroring via scrcpy over Wi-Fi
-> works **without them** (the program falls back to TCP mode by itself).
+> **experimental** "virtual USB cable" (`--experimental-usb`). Plain screen
+> mirroring via scrcpy over Wi-Fi — the default — works **without them**.
 
 ### 7. Linux (Debian/Ubuntu and Arch)
 
@@ -330,12 +360,12 @@ For minimum latency and high-framerate performance:
 
 ```text
 scrcpy-wifi-module/
-├── src/                # Core C/C++ engine, driver interop, and network stack
-├── ui/                 # Status GUI, connection dialogs, and monitor widgets
-├── tools/              # CLI runner, automation tools, and network utilities
+├── src/                # Experimental C++ virtual USB bridge (agent_receiver / agent_sender)
+├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
+├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI)
 ├── scripts/            # Build utilities and helper scripts (setup_windows.ps1, setup_linux.sh, package_release.py)
 ├── .github/workflows/  # Release CI: builds Windows + Linux archives on version tags
-├── tests/              # Unit tests, mock daemons, and simulation suites
+├── tests/              # C++ unit tests (ctest) + Python tests (tests/python, unittest)
 ├── CMakeLists.txt      # Root CMake configuration
 ├── START.bat           # Launcher script for Windows (window first)
 ├── START.sh            # Launcher script for Linux (window first)
