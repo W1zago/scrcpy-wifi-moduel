@@ -85,7 +85,6 @@ public:
     // Знайти вільний слот (lock-free через CAS)
     UrbSlot* acquire() {
         for (size_t i = 0; i < URB_POOL_SIZE; ++i) {
-            bool expected = false;
             // Використовуємо атомарний прапорець в кожному слоті
             // Спрощено: крутимося по кільцю з atomic index
             size_t idx = next_idx_.fetch_add(1, std::memory_order_relaxed) & (URB_POOL_SIZE - 1);

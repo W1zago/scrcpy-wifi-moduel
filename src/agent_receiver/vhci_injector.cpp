@@ -161,10 +161,7 @@ bool VhciInjector::submit_urb(uint32_t seqnum, uint32_t ep, uint32_t direction,
         p.length = length;
         p.buffer = buffer;
         // timestamp для jitter buffer (QPC)
-        LARGE_INTEGER qpc, freq;
-        QueryPerformanceCounter(&qpc);
-        QueryPerformanceFrequency(&freq);
-        p.timestamp_us = (qpc.QuadPart * 1000000ull) / freq.QuadPart;
+        p.timestamp_us = monotonic_us();
 
         if (!pending_queue_.push(p)) {
             fprintf(stderr, "[VHCI] GHOST queue full, dropping URB seq=%u\n", seqnum);

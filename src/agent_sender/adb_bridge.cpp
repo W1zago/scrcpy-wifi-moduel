@@ -210,16 +210,7 @@ void AdbBridge::adb_to_wan_loop() {
         WanHeader wan = {};
         wan.magic = WAN_MAGIC;
         // timestamp
-#ifdef _WIN32
-        LARGE_INTEGER qpc, freq;
-        QueryPerformanceCounter(&qpc);
-        QueryPerformanceFrequency(&freq);
-        wan.timestamp_us = (qpc.QuadPart * 1000000ull) / freq.QuadPart;
-#else
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        wan.timestamp_us = ts.tv_sec * 1000000ull + ts.tv_nsec / 1000;
-#endif
+        wan.timestamp_us = monotonic_us();
         wan.fec_group = 0; // не відео
         wan.flags = WAN_FLAG_NONE;
         wan_header_hton(&wan);

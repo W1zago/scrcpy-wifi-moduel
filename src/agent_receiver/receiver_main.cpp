@@ -248,10 +248,7 @@ void network_to_vhci_loop(TcpTransport* transport) {
 
             // Jitter buffer: якщо IN і has_wan — затримуємо на g_jitter_ms
             if (has_wan && ntoh32(ret->direction) == 1) {
-                LARGE_INTEGER qpc, freq;
-                QueryPerformanceCounter(&qpc);
-                QueryPerformanceFrequency(&freq);
-                uint64_t now_us = (qpc.QuadPart * 1000000ull) / freq.QuadPart;
+                uint64_t now_us = monotonic_us();
                 uint64_t ready_us = wan.timestamp_us + (uint64_t)g_jitter_ms * 1000;
                 if (ready_us > now_us) {
                     // Кладемо в jitter buffer
@@ -310,10 +307,7 @@ void jitter_loop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
             continue;
         }
-        LARGE_INTEGER qpc, freq;
-        QueryPerformanceCounter(&qpc);
-        QueryPerformanceFrequency(&freq);
-        uint64_t now_us = (qpc.QuadPart * 1000000ull) / freq.QuadPart;
+        uint64_t now_us = monotonic_us();
         if (je.ready_time_us > now_us) {
             uint64_t wait_us = je.ready_time_us - now_us;
             if (wait_us > 50000) wait_us = 50000; // кап 50мс
@@ -361,23 +355,8 @@ void vhci_to_network_loop(TcpTransport* transport) {
         ping.version = hton32(USBIP_VERSION);
         ping.command = hton32(USBIP_CMD_PING);
         ping.status = hton32(0);
-        std::vector<uint8_t> pkt(sizeof(ping));
-        memcpy(pkt.data(), &ping, sizeof(ping));
-        // Додаємо WanHeader для WAN
-        WanHeader wan = {};
-        wan.magic = hton32(WAN_MAGIC);
-        LARGE_INTEGER qpc, freq;
-        QueryPerformanceCounter(&qpc);
-        QueryPerformanceFrequency(&freq);
-        wan.timestamp_us = hton64((qpc.QuadPart * 1000000ull) / freq.QuadPart);
-        wan.fec_group = hton32(0);
-        wan.flags = hton32(WAN_FLAG_NONE);
-        std::vector<uint8_t> wan_pkt(sizeof(WanHeader) + pkt.size());
-        memcpy(wan_pkt.data(), &wan, sizeof(WanHeader));
-        memcpy(wan_pkt.data() + sizeof(WanHeader), pkt.data(), pkt.size());
-        // Переставляємо magic вже в BE (wan_header_hton зробила своп, але ми вручну)
-        // Для спрощення — відправляємо без WAN header для PING
-        transport->send_packet(pkt.data(), pkt.size());
+        // PING шлемо без WAN header (чистий USBIP)
+        transport->send_packet(reinterpret_cast<const uint8_t*>(&ping), sizeof(ping));
     }
     printf("[SEND] VHCI->Network thread stopped\n");
 }

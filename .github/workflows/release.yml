@@ -52,6 +52,9 @@ jobs:
       - name: Build (CMake)
         run: cmake --build build --config Release
 
+      - name: Run tests (CTest)
+        run: ctest --test-dir build -C Release --output-on-failure
+
       - name: Python syntax check
         run: python -m py_compile tools/auto_run.py tools/updater.py scripts/package_release.py
 

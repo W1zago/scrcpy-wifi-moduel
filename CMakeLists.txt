@@ -64,14 +64,12 @@ endif()
 if(BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fec.cpp")
     enable_testing()
 
-    add_executable(test_fec tests/test_fec.cpp)
-    target_link_libraries(test_fec PRIVATE common)
-
-    add_executable(test_protocol tests/test_protocol.cpp)
-    target_link_libraries(test_protocol PRIVATE common)
-
-    add_executable(test_ringbuf tests/test_ringbuf.cpp)
-    target_link_libraries(test_ringbuf PRIVATE common)
+    foreach(t test_fec test_protocol test_ringbuf)
+        add_executable(${t} tests/${t}.cpp)
+        target_link_libraries(${t} PRIVATE common)
+        add_test(NAME ${t} COMMAND ${t})
+    endforeach()
+    # Запуск: ctest --test-dir build -C Release --output-on-failure
 endif()
 
 # Інфо

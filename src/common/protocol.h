@@ -12,9 +12,21 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <chrono>
+
+// Монотонний час у мікросекундах. steady_clock на MSVC = QPC, але без
+// переповнення (ручне QuadPart * 1000000 переповнювало uint64 після ~21 дня аптайму).
+// УВАГА: це локальний годинник — між різними машинами значення не порівнювані.
+inline uint64_t monotonic_us() {
+    return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 #if defined(_MSC_VER)
-    #define PACKED_STRUCT(name) __pragma(pack(push, 1)) struct name __pragma(pack(pop))
+    // __pragma(pack(pop)) у макросі спрацьовував ДО тіла структури, тож на MSVC
+    // структури НЕ пакувались. Тому пакування робимо через #pragma pack(push/pop)
+    // навколо всього блоку мережевих структур (див. нижче), а макрос — звичайний struct.
+    #define PACKED_STRUCT(name) struct name
     #define PACKED
 #else
     #define PACKED_STRUCT(name) struct __attribute__((packed)) name
@@ -43,6 +55,7 @@ enum UsbIpCommand : uint32_t {
 };
 
 // Базовий заголовок USB/IP (24 bytes) — як в ядрі
+#pragma pack(push, 1)
 PACKED_STRUCT(UsbIpHeaderBase) {
     uint32_t version;   // USBIP_VERSION (BE)
     uint32_t command;   // UsbIpCommand (BE)
@@ -78,7 +91,7 @@ PACKED_STRUCT(UsbIpRetSubmit) {
 };
 
 // ============================================================================
-// 2. WAN Extension Header (16 bytes, додається ПЕРЕД USBIP header при WAN)
+// 2. WAN Extension Header (20 bytes, додається ПЕРЕД USBIP header при WAN)
 // ============================================================================
 // Навіщо: додає timestamp, FEC, flags без порушення сумісності з чистим USBIP
 // На LAN можна відправляти чистий USBIP (без WAN header), на WAN — з ним.
@@ -102,8 +115,8 @@ enum WanFlags : uint16_t {
     WAN_FLAG_COMPRESSED  = 0x0008, // payload стиснуто LZ4
 };
 
-// Повний WAN пакет: [WanHeader(16)][UsbIpHeaderBase(12)][UsbIpSubmit/RetSubmit(36)][payload...]
-// Максимальний розмір: 16+48+16384 = 16448 + QUIC overhead
+// Повний WAN пакет: [WanHeader(20)][UsbIpHeaderBase(12)][UsbIpSubmit/RetSubmit(44)][payload...]
+// Максимальний розмір: 20+12+44+16384 = 16460 (MAX_WAN_PACKET + 1024 запасу в перевірках)
 
 // ============================================================================
 // 3. ADB Protocol (system/core/adb/protocol.txt)
@@ -132,6 +145,14 @@ PACKED_STRUCT(AdbMessage) {
     uint32_t data_checksum; // сума байтів data (LE)
     uint32_t magic;         // command ^ 0xFFFFFFFF (LE)
 };
+#pragma pack(pop)
+
+// Розміри на дроті мають бути однаковими на MSVC (receiver) і clang/gcc (sender)
+static_assert(sizeof(UsbIpHeaderBase) == 12, "UsbIpHeaderBase wire size");
+static_assert(sizeof(UsbIpSubmit) == 44, "UsbIpSubmit wire size");
+static_assert(sizeof(UsbIpRetSubmit) == 44, "UsbIpRetSubmit wire size");
+static_assert(sizeof(WanHeader) == 20, "WanHeader wire size");
+static_assert(sizeof(AdbMessage) == 24, "AdbMessage wire size");
 // Після AdbMessage йде data[data_length] (якщо >0)
 
 inline uint32_t adb_checksum(const uint8_t* data, size_t len) {
@@ -253,12 +274,10 @@ inline uint32_t swap32(uint32_t x) {
            ((x & 0x0000FF00u) << 8)  | ((x & 0x000000FFu) << 24);
 }
 inline uint64_t swap64(uint64_t x) {
-    return ((x & 0xFF00000000000000ull) >> 56) | ((x & 0x00FF000000000000ull) >> 40) |
-           ((x & 0x0000FF0000000000ull) >> 24) | ((x & 0x00FF0000000000ull) >> 8)  |
-           ((x & 0x000000FF00000000ull) << 8)  | ((x & 0x00000000FF000000ull) << 24) |
-           ((x & 0x0000000000FF0000ull) << 40) | ((x & 0x00000000000000FFull) << 56);
+    return ((uint64_t)swap32((uint32_t)x) << 32) | swap32((uint32_t)(x >> 32));
 }
-#if defined(_WIN32) || defined(__LITTLE_ENDIAN__) || defined(__x86_64__) || defined(_M_X64) || defined(_M_IX86)
+#if defined(_WIN32) || defined(__LITTLE_ENDIAN__) || defined(__x86_64__) || defined(_M_X64) || defined(_M_IX86) || \
+    (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
     inline uint16_t hton16(uint16_t x) { return swap16(x); }
     inline uint16_t ntoh16(uint16_t x) { return swap16(x); }
     inline uint32_t hton32(uint32_t x) { return swap32(x); }

@@ -33,6 +33,21 @@
     }, 2800);
   }
 
+  // Helper: екранування HTML (дані з мережі не повинні ставати розміткою)
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+  }
+
+  function escapeDevice(device) {
+    const out = { ...device };
+    for (const key of ['name', 'ip', 'port']) {
+      if (out[key] != null) out[key] = escapeHtml(out[key]);
+    }
+    return out;
+  }
+
   // Рендеринг списку пристроїв
   function renderDeviceList() {
     const container = document.getElementById('device-list');
@@ -76,7 +91,9 @@
 
     if (noDevicesMsg) noDevicesMsg.classList.add('hidden');
 
-    container.innerHTML = visible.map((device, index) => {
+    container.innerHTML = visible.map((rawDevice, index) => {
+      // name/ip/port приходять з мережі (mDNS) — екрануємо перед вставкою в innerHTML
+      const device = escapeDevice(rawDevice);
       const isPairing = device.kind === 'pair';
       const drawerOpen = openPairDrawers.has(index);
 
