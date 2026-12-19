@@ -56,7 +56,9 @@ def main():
         link = tunnel.pairing_link(dev, ["127.0.0.1"], server.bound_port, fp, "interop-pc",
                                    adbd_port=echo.port)
         env = dict(os.environ, TUNNEL_TEST_LINK=link, TUNNEL_TEST_SECONDS="8")
-        gradle = os.environ.get("GRADLE", "gradle")
+        # За замовчуванням — Gradle wrapper проєкту (глобального gradle в PATH може не бути)
+        wrapper = ROOT / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
+        gradle = os.environ.get("GRADLE") or str(wrapper)
         proc = subprocess.Popen(
             [gradle, "-p", str(ROOT / "android"), "testDebugUnitTest",
              "--tests", "com.scrcpywifi.tunnel.TunnelClientInteropTest", "--rerun-tasks",

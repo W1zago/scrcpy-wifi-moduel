@@ -64,6 +64,17 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(unlock.escape_for_input("1234"), "'1234'")
         self.assertEqual(unlock.escape_for_input("a b"), "'a%sb'")
         self.assertEqual(unlock.escape_for_input("it's"), "'it'\\''s'")
+        # '%' Android не екранує: '\\%' набрало б зворотну скісну
+        self.assertEqual(unlock.escape_for_input("100%"), "'100%'")
+
+    def test_input_text_chunks_keep_literal_percent_s(self):
+        self.assertEqual(unlock.input_text_chunks("1234"), ["'1234'"])
+        self.assertEqual(unlock.input_text_chunks("a%sb"), ["'a%'", "'sb'"])
+        self.assertEqual(unlock.input_text_chunks("%s%s"), ["'%'", "'s%'", "'s'"])
+        for pin in ("a%sb", "%s", "%s%s", "x% y", "100%", "ab%"):
+            # жодна частина не містить '%s', крім закодованих пробілів
+            typed = "".join(c[1:-1].replace("%s", " ") for c in unlock.input_text_chunks(pin))
+            self.assertEqual(typed, pin, pin)
 
 
 class PatternTest(_TempPins):

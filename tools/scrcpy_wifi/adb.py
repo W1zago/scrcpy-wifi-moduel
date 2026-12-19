@@ -103,14 +103,13 @@ def detect_phone_ips():
 
 
 def _tcp_device_ready(serial, adb_port):
-    """Чи видно serial як 'device' в adb devices?"""
-    for s, st, t in adb_devices():
-        if s == serial and st == "device":
-            return True
-        # adb інколи показує той самий IP з іншим портом — приймаємо будь-який device з цим IP
-        if s.split(":")[0] == serial.split(":")[0] and st == "device" and ":" in s:
-            return True
-    return False
+    """Чи видно саме цей serial (IP:порт) як 'device' в adb devices?
+
+    Тільки точний збіг: той самий IP на іншому порту — це інше підключення
+    (старий порт Бездротового налагодження, інший телефон через тунель на 127.0.0.1),
+    і scrcpy -s з нашим портом його не знайде.
+    """
+    return any(s == serial and st == "device" for s, st, _t in adb_devices())
 
 
 def adb_connect_verify(ip, adb_port, attempts=3):

@@ -76,6 +76,10 @@ class PythonBridge extends EventEmitter {
       return;
     }
 
+    // Декодер на потоці: символ UTF-8 (кирилиця), розрізаний між двома шматками,
+    // інакше став би '\ufffd'.
+    this.process.stdout.setEncoding('utf8');
+    this.process.stderr.setEncoding('utf8');
     this.process.stdout.on('data', (data) => {
       this.buffer += data.toString();
       const lines = this.buffer.split('\n');

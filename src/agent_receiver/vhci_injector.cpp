@@ -243,14 +243,8 @@ bool VhciInjector::complete_urb(uint32_t seqnum, uint32_t status, uint32_t actua
 #ifdef _WIN32
     // Для usbip-win2 completion робиться через окремий IOCTL або через завершення OVERLAPPED
     // В реальному драйвері — викликаємо DeviceIoControl з RET_SUBMIT
-    struct CompleteReq {
-        uint32_t seqnum;
-        uint32_t status;
-        uint32_t actual_length;
-    } req = { seqnum, status, actual_length };
-    DWORD bytes = 0;
-    // Використовуємо той самий IOCTL, але з RET кодом (драйвер розрізняє за seqnum)
-    // Для PoC просто логуємо
+    // (той самий IOCTL, але з RET кодом; драйвер розрізняє за seqnum).
+    // Для PoC просто логуємо.
     printf("[VHCI] Complete URB seq=%u status=%u actual_len=%u\n", seqnum, status, actual_length);
     completed_++;
     return true;

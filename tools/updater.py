@@ -30,6 +30,7 @@ REPO = os.environ.get("SCRCPY_WIFI_REPO", "W1zago/scrcpy-wifi-moduel")
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 APK_ASSET = "scrcpy-wifi-tunnel.apk"
+TMP_PREFIX = "scrcpy_update_"
 
 ASSET_HINTS = {
     "nt": ("win64.zip", ".zip"),
@@ -182,6 +183,10 @@ def write_apply_script(staging, new_version, wait_pid=0, relaunch=""):
     wait_pid — дочекатися завершення цього процесу (до ~30 с) перед копіюванням;
     relaunch — ім'я лаунчера без розширення (START / START_UI), запустити після.
     """
+    staging = Path(staging)
+    # prepare_update кладе staging у власну теку mkdtemp(prefix="scrcpy_update_") —
+    # прибираємо її цілком, а не лише staging (інакше в %TEMP% лишаються порожні теки)
+    cleanup = str(staging.parent if staging.parent.name.startswith(TMP_PREFIX) else staging)
     staging = str(staging)
     if os.name == "nt":
         script = ROOT / "apply_update.bat"
@@ -214,7 +219,7 @@ def write_apply_script(staging, new_version, wait_pid=0, relaunch=""):
             "copy /Y VERSION \"" + backup + "\\\" >nul\r\n"
             f"robocopy \"{staging}\" \".\" /E /NFL /NDL /NJH /NJS\r\n"
             f"echo {new_version} > VERSION\r\n"
-            f"rmdir /S /Q \"{staging}\"\r\n"
+            f"rmdir /S /Q \"{cleanup}\"\r\n"
             "echo [Update] Done. Restart START.bat\r\n"
             + again +
             "(goto) 2>nul & del \"%~f0\"\r\n",
@@ -238,7 +243,7 @@ def write_apply_script(staging, new_version, wait_pid=0, relaunch=""):
             f"cp -r \"{staging}/.\" ./\n"
             f"echo '{new_version}' > VERSION\n"
             f"chmod +x START.sh START_CONSOLE.sh START_UI.sh 2>/dev/null || true\n"
-            f"rm -rf \"{staging}\"; rm -f \"$0\"\n"
+            f"rm -rf \"{cleanup}\"; rm -f \"$0\"\n"
             "echo '[Update] Done. Restart ./START.sh'\n"
             + again,
             encoding="utf-8", newline="")
@@ -259,7 +264,7 @@ def launch_apply(script):
 def prepare_update(info, progress=None, wait_pid=0, relaunch=""):
     """Скачати й розпакувати реліз info (з fetch_release_info), записати apply-скрипт.
     Нічого з поточних файлів не змінює. Повертає шлях до скрипта."""
-    tmp = Path(tempfile.mkdtemp(prefix="scrcpy_update_"))
+    tmp = Path(tempfile.mkdtemp(prefix=TMP_PREFIX))
     archive = tmp / info["name"]
     staging = tmp / "staging"
     download(info["url"], archive, progress=progress)

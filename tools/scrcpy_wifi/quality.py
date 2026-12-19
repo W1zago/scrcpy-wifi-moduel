@@ -52,20 +52,30 @@ def measure_link(ip, count=3):
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return res
     out = _decode_any(r.stdout or b"")
-    # Часи відповідей: 'time=5ms' / 'время=5мс' (знак може бути = або <;
-    # кирилична 'м' — окремий символ, тому клас [mм])
-    times = [int(x) for x in re.findall(r"(?:time|время)\s*[=<]\s*(\d+)\s*[mм]", out, re.IGNORECASE)]
-    # Середнє з підсумку: 'Average = 12' / 'Среднее = 12' / 'Середнє = 12'
+    # Часи відповідей: Windows 'time=5ms' / 'время=5мс' (знак може бути = або <;
+    # кирилична 'м' — окремий символ, тому клас [mм]); Linux 'time=4.12 ms' (дробові)
+    times = [max(1, round(float(x))) if sign == "<" else round(float(x))
+             for sign, x in re.findall(r"(?:time|время)\s*([=<])\s*(\d+(?:\.\d+)?)\s*[mм]",
+                                       out, re.IGNORECASE)]
+    # Середнє з підсумку: Windows 'Average = 12' / 'Среднее = 12' / 'Середнє = 12';
+    # Linux 'rtt min/avg/max/mdev = 3.950/4.623/5.800/0.832 ms'
     m = re.search(r"(?:Average|Средн\w*|Середн\w*)\s*=\s*(\d+)", out, re.IGNORECASE)
-    # Втрати: '(25% loss)' / '(25% потерь)' / '(25% втрат)' — відсоток у дужках універсальний
-    ml = re.search(r"\((\d+)%", out)
+    ml_avg = re.search(r"min/avg/max\S*\s*=\s*[\d.]+/([\d.]+)/", out)
+    # Втрати: Windows '(25% loss)' / '(25% потерь)' — відсоток у дужках;
+    # Linux '3 packets transmitted, 3 received, 0% packet loss'
+    ml = re.search(r"\((\d+)%", out) or re.search(r"(\d+(?:\.\d+)?)%\s+packet\s+loss", out)
     if ml:
         try:
-            res["loss"] = int(ml.group(1))
+            res["loss"] = round(float(ml.group(1)))
         except Exception:
             pass
+    elif times:
+        # Підсумку втрат нема, але відповіді є — рахуємо самі
+        res["loss"] = max(0, round(100 * (count - len(times)) / count))
     if m:
         res["rtt_avg"] = int(m.group(1))
+    elif ml_avg:
+        res["rtt_avg"] = round(float(ml_avg.group(1)))
     if times:
         res["rtt_min"] = min(times)
         res["rtt_max"] = max(times)

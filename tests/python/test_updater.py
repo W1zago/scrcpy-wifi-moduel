@@ -70,6 +70,17 @@ class ApplyScriptTest(unittest.TestCase):
         finally:
             script.unlink()
 
+    def test_removes_whole_temp_dir(self):
+        """Скрипт прибирає теку mkdtemp цілком (не лише staging у ній)."""
+        tmp = Path(tempfile.gettempdir()) / (updater.TMP_PREFIX + "test")
+        script = updater.write_apply_script(tmp / "staging", "9.9.9")
+        try:
+            text = script.read_text(encoding="utf-8")
+            cleanup = f'rmdir /S /Q "{tmp}"' if os.name == "nt" else f'rm -rf "{tmp}";'
+            self.assertIn(cleanup, text)
+        finally:
+            script.unlink()
+
 
 if __name__ == "__main__":
     unittest.main()

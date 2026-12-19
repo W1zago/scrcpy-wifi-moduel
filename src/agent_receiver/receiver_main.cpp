@@ -391,7 +391,7 @@ void simulate_adb_handshake(TcpTransport* transport) {
     submit.direction = hton32(0); // OUT
     submit.ep = hton32(0x01);
     submit.transfer_flags = hton32(0);
-    submit.transfer_buffer_length = hton32(sizeof(AdbMessage) + strlen(banner));
+    submit.transfer_buffer_length = hton32(static_cast<uint32_t>(sizeof(AdbMessage) + strlen(banner)));
     // setup нулі для bulk
 
     WanHeader wan = {};

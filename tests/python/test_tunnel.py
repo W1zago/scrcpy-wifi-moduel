@@ -190,6 +190,8 @@ class ProtocolTest(unittest.TestCase):
         self.assertFalse(tunnel.verify_hello(dev, "n1", dict(good, id=8)))
         self.assertFalse(tunnel.verify_hello(dev, "n1", dict(good, role="control")))
         self.assertFalse(tunnel.verify_hello(None, "n1", good))
+        self.assertFalse(tunnel.verify_hello(dev, "n1", dict(good, mac="ключ")))  # не-ASCII
+        self.assertFalse(tunnel.verify_hello(dev, "n1", dict(good, mac=123)))
 
     def test_mac_known_vector(self):
         # Той самий вектор перевіряє і програма на телефоні (TunnelProtocolTest.kt)
@@ -378,6 +380,45 @@ class RemoteFlowTest(unittest.TestCase):
         self.assertEqual(cfg["hosts"], ["home.example.net", "192.168.1.10"])
         self.assertTrue(any(c[-2:] == ["tcpip", "5555"] for c in self.cmds))
 
+    def test_repair_same_phone_keeps_one_entry(self):
+        """Повторне спарювання (після ребуту) того самого телефону: той самий запис,
+        ключ і локальний порт, оновлені адреси ПК. Інший телефон — новий запис."""
+        from unittest import mock
+        from scrcpy_wifi import remote
+        apk = self.dir / "app.apk"
+        apk.write_bytes(b"apk")
+        serialno = {"v": "R58M123ABC"}
+
+        def fake_run(cmd, timeout=30, **kw):
+            if "ro.serialno" in " ".join(cmd):
+                self.cmds.append(cmd)
+                return 0, serialno["v"] + "\n"
+            return self._fake_run(cmd, timeout, **kw)
+
+        def pair(lan):
+            with mock.patch.object(remote, "TunnelState", lambda: self.state), \
+                    mock.patch.object(remote.shutil, "which", lambda n: n), \
+                    mock.patch.object(remote, "run", fake_run), \
+                    mock.patch.object(remote, "adb_devices", lambda: [("ABC123", "device", "usb")]), \
+                    mock.patch.object(remote, "find_apk", lambda: apk), \
+                    mock.patch.object(remote, "global_ipv6_addresses", lambda: []), \
+                    mock.patch.object(remote, "lan_ipv4_address", lambda: lan):
+                return remote.app_pair_main(self._args())
+
+        self.assertEqual(pair("192.168.1.10"), 0)
+        first = self.state.devices()
+        self.assertEqual(pair("192.168.1.20"), 0)
+        again = self.state.devices()
+        self.assertEqual(len(again), 1)
+        for key in ("id", "secret", "local_port"):
+            self.assertEqual(again[0][key], first[0][key])
+        self.assertEqual(again[0]["hosts"], ["192.168.1.20"])
+        serialno["v"] = "OTHER999"
+        self.assertEqual(pair("192.168.1.20"), 0)
+        devs = self.state.devices()
+        self.assertEqual(len(devs), 2)
+        self.assertNotEqual(devs[0]["local_port"], devs[1]["local_port"])
+
     def test_download_apk_prefers_this_version_and_checks_the_file(self):
         import io
         import zipfile
@@ -441,6 +482,7 @@ class RemoteFlowTest(unittest.TestCase):
             rc = remote.app_pair_main(self._args(yes=True))
         self.assertEqual(rc, 1)
         self.assertFalse(any("am start" in " ".join(map(str, c)) for c in self.cmds))
+        self.assertEqual(self.state.devices(), [])  # невдала спроба не лишає запису
 
     def test_serve_without_pairing_explains(self):
         from unittest import mock

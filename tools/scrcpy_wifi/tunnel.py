@@ -155,8 +155,12 @@ def verify_hello(dev, nonce, hello):
         conn_id = int(hello.get("id", 0) or 0)
     except (TypeError, ValueError):
         return False
+    mac = hello.get("mac")
+    # compare_digest кидає TypeError на не-ASCII рядку — сміття з інтернету просто відмова
+    if not isinstance(mac, str) or not mac.isascii():
+        return False
     expected = compute_mac(dev["secret"], nonce, role, conn_id)
-    return hmac.compare_digest(expected, str(hello.get("mac", "")))
+    return hmac.compare_digest(expected, mac)
 
 
 def pairing_link(dev, hosts, port, fingerprint, pc_name="", adbd_port=DEFAULT_ADBD_PORT):

@@ -453,14 +453,15 @@ def app_pair_main(args):
     hosts = collect_hosts(_split_hosts(args.tunnel_host), use_upnp=not args.no_upnp)
     run(["adb", "start-server"], timeout=30)
     picked = _pick_device(args.pick or None)
-    model = ""
+    model = phone_id = ""
     if picked:
         serial = picked[0]
         _, model = _adb_out(serial, "shell", "getprop", "ro.product.model")
-    dev = state.new_device(name=model, hosts=hosts)
-    link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT)
+        _, phone_id = _adb_out(serial, "shell", "getprop", "ro.serialno")
 
     if not picked:
+        dev = state.new_device(name=model, hosts=hosts)
+        link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT)
         log("")
         log("No phone connected over adb - pairing manually.")
         log("Install the 'scrcpy-wifi tunnel' app on the phone and paste this link into it:")
@@ -489,6 +490,11 @@ def app_pair_main(args):
         log(f"  {TUNNEL_DIR / APK_ASSET}")
         log("  (or build it: cd android && gradlew assembleDebug), then run remote-pair again.")
         return 1
+    # Запис спарювання — тільки тепер, коли програма є (невдала спроба не лишає сміття),
+    # і той самий для того самого телефону: повторне спарювання після ребуту не плодить
+    # нові записи з новими локальними портами.
+    dev = _device_for_phone(state, phone_id, model, hosts)
+    link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT)
     # Сповіщення (Android 13+) і виняток з економії батареї — щоб сервіс жив у фоні
     run(["adb", "-s", serial, "shell", "pm", "grant", APP_PACKAGE,
          "android.permission.POST_NOTIFICATIONS"], timeout=15)
@@ -511,6 +517,22 @@ def app_pair_main(args):
     log("After a phone REBOOT, connect it to this PC once and run the pairing again "
         "(Android forgets 'adb tcpip' on reboot).")
     return 0
+
+
+def _device_for_phone(state, phone_id, name, hosts):
+    """Запис спарювання цього телефону (за ro.serialno): наявний з оновленими адресами
+    ПК, або новий. Телефон зберігає лише одне спарювання, тож дублікат на ПК був би мертвим."""
+    phone_id = (phone_id or "").strip()
+    old = next((d for d in state.devices() if phone_id and d.get("phone_id") == phone_id), None)
+    if old:
+        state.update(old["id"], name=name or old.get("name", ""), hosts=list(hosts))
+        log(f"This phone was paired before - keeping its slot 127.0.0.1:{old['local_port']}.")
+        return state.get(old["id"])
+    dev = state.new_device(name=name, hosts=hosts)
+    if phone_id:
+        state.update(dev["id"], phone_id=phone_id)
+        dev["phone_id"] = phone_id
+    return dev
 
 
 class _MappingKeeper:

@@ -106,6 +106,38 @@ class QualityTest(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(r["rtt_avg"], 40)
 
+    def test_measure_link_parses_linux_ping(self):
+        out = (b"PING 192.168.1.5 (192.168.1.5) 56(84) bytes of data.\n"
+               b"64 bytes from 192.168.1.5: icmp_seq=1 ttl=64 time=4.12 ms\n"
+               b"64 bytes from 192.168.1.5: icmp_seq=2 ttl=64 time=5.80 ms\n"
+               b"64 bytes from 192.168.1.5: icmp_seq=3 ttl=64 time=3.95 ms\n\n"
+               b"--- 192.168.1.5 ping statistics ---\n"
+               b"3 packets transmitted, 3 received, 0% packet loss, time 2003ms\n"
+               b"rtt min/avg/max/mdev = 3.950/4.623/5.800/0.832 ms\n")
+        with mock.patch.object(M.subprocess, "run", return_value=_completed(out)):
+            r = M.measure_link("192.168.1.5")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["rtt_avg"], 5)
+        self.assertEqual((r["rtt_min"], r["rtt_max"]), (4, 6))
+        self.assertEqual(r["loss"], 0)
+        self.assertEqual(M.pick_quality_profile(r["rtt_avg"], r["loss"]), "high")
+
+    def test_measure_link_linux_slow_with_loss(self):
+        out = (b"64 bytes from 1.2.3.4: icmp_seq=1 ttl=64 time=120 ms\n"
+               b"64 bytes from 1.2.3.4: icmp_seq=3 ttl=64 time=50.1 ms\n"
+               b"3 packets transmitted, 2 received, 33.3333% packet loss, time 2003ms\n"
+               b"rtt min/avg/max/mdev = 50.1/85.05/120/35 ms\n")
+        with mock.patch.object(M.subprocess, "run", return_value=_completed(out)):
+            r = M.measure_link("1.2.3.4")
+        self.assertEqual(r["rtt_avg"], 85)
+        self.assertEqual(r["loss"], 33)
+
+    def test_measure_link_without_loss_summary_counts_replies(self):
+        out = b"64 bytes from 1.2.3.4: icmp_seq=1 ttl=64 time=20 ms\n"
+        with mock.patch.object(M.subprocess, "run", return_value=_completed(out)):
+            r = M.measure_link("1.2.3.4", count=2)
+        self.assertEqual((r["rtt_avg"], r["loss"]), (20, 50))
+
     def test_measure_link_no_ping(self):
         with mock.patch.object(M.subprocess, "run", side_effect=FileNotFoundError):
             r = M.measure_link("192.168.1.5")
@@ -159,6 +191,21 @@ class AdbParsingTest(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["input"], "123456\n")
         with mock.patch.object(M.subprocess, "run", return_value=bad):
             self.assertFalse(M.adb_pair_verify("192.168.1.5", 41000, "000000"))
+
+    def test_device_ready_needs_exact_port(self):
+        # Телефон живий на :37000; старий порт з історії :41000 — не «підключено»
+        devs = [("192.168.0.10:37000", "device", "tcp"), ("127.0.0.1:15556", "device", "tcp")]
+        with mock.patch.object(adb, "adb_devices", return_value=devs):
+            self.assertTrue(adb._tcp_device_ready("192.168.0.10:37000", 37000))
+            self.assertFalse(adb._tcp_device_ready("192.168.0.10:41000", 41000))
+            # два телефони через тунель: 15555 не той самий, що 15556
+            self.assertFalse(adb._tcp_device_ready("127.0.0.1:15555", 15555))
+
+    def test_connect_fast_stale_port_fails(self):
+        devs = [("192.168.0.10:37000", "device", "tcp")]
+        with mock.patch.object(adb, "adb_devices", return_value=devs), \
+                mock.patch.object(adb, "run", return_value=(1, "failed to connect")):
+            self.assertFalse(adb.adb_connect_fast("192.168.0.10", 41000, timeout=0.2))
 
 
 def _mdns_rr(name_bytes, rtype, rdata):

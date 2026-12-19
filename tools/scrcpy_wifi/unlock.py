@@ -188,8 +188,24 @@ def parse_screen_size(wm_output):
 
 
 def escape_for_input(pin):
-    """Текст для `input text` у віддаленому sh: пробіл -> %s, решта в одинарних лапках."""
-    return "'" + pin.replace("%", "\\%").replace(" ", "%s").replace("'", "'\\''") + "'"
+    """Текст для `input text` у віддаленому sh: пробіл -> %s, решта в одинарних лапках.
+
+    `input text` знає лише одну заміну: '%s' -> пробіл. Іншого екранування нема
+    ('\\%' набрало б зворотну скісну), тому '%' лишаємо як є; буквальне '%s' з
+    пароля розбиває input_text_chunks.
+    """
+    return "'" + pin.replace(" ", "%s").replace("'", "'\\''") + "'"
+
+
+def input_text_chunks(pin):
+    """Пароль -> частини для окремих `input text`, щоб буквальне '%s' не стало пробілом:
+    'a%sb' -> ['a%', 'sb'] (кожна частина вже екранована)."""
+    parts = pin.split("%s")
+    chunks = [p + "%" for p in parts[:-1]]
+    chunks[1:] = ["s" + c for c in chunks[1:]]
+    last = ("s" if len(parts) > 1 else "") + parts[-1]
+    chunks.append(last)
+    return [escape_for_input(c) for c in chunks if c]
 
 
 def valid_pin(pin):
@@ -421,7 +437,8 @@ def unlock(serial, pin, kind="pin", ip=""):
     elif kind == "swipe":
         pass
     else:
-        _sh(serial, ["input", "text", escape_for_input(pin)])
+        for chunk in input_text_chunks(pin):
+            _sh(serial, ["input", "text", chunk])
         time.sleep(0.2)
         _sh(serial, ["input", "keyevent", "KEYCODE_ENTER"])
     time.sleep(1.2)

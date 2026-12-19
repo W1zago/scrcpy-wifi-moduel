@@ -130,6 +130,7 @@ function setupBackendCommunication() {
       const sock = net.createConnection({ host: '127.0.0.1', port: pyPort }, () => {
         console.log('[EV] py-socket connected');
       });
+      sock.setEncoding('utf8'); // символ UTF-8 може бути розрізаний між шматками
       let sockBuf = '';
       sock.on('data', (chunk) => {
         sockBuf += chunk.toString('utf-8');
@@ -147,6 +148,7 @@ function setupBackendCommunication() {
       });
     }
 
+    process.stdin.setEncoding('utf8');
     let buffer = '';
     process.stdin.on('data', (chunk) => {
       buffer += chunk.toString('utf-8');
@@ -189,8 +191,17 @@ function setupBackendCommunication() {
       });
     }
 
-    // Бекенд впав — кажемо про це у вікні, а не мовчки «вічний скан»
+    // Бекенд просить закрити вікно (оновлення завантажено: Python виходить, скрипт
+    // оновлення відкриє програму знову). Без цього старе вікно лишалось би з мертвим
+    // бекендом поруч із новим.
     let quitting = false;
+    bridge.on('close-window', () => {
+      console.log('[EV <- backend] close-window');
+      quitting = true;
+      if (mainWindow) mainWindow.close();
+    });
+
+    // Бекенд впав — кажемо про це у вікні, а не мовчки «вічний скан»
     app.on('before-quit', () => { quitting = true; });
     bridge.on('exit', (code) => {
       if (quitting || code === 0) return;
