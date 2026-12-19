@@ -66,7 +66,7 @@ goto :DONE
 goto :DONE
 
 :REMOTE
-REM phone on any network (mobile data) through the reverse tunnel app
+REM phone on any network (mobile data): via Tailscale, or the tunnel app with --tunnel-app
 %PY% tools\auto_run.py --tunnel %2 %3 %4 %5
 goto :DONE
 

@@ -8,6 +8,7 @@
 
 > **Wireless scrcpy launcher + experimental Virtual USB-over-IP bridge**  
 > Finds Android phones on the network, pairs them over Wi-Fi and starts scrcpy in one click.
+> **New:** remote mode, which mirrors a phone on **any** network (mobile data too) via Tailscale.
 > The virtual USB cable layer is **experimental** (see below).
 
 > [!WARNING]
@@ -21,7 +22,20 @@
 
 ## 📌 Overview
 
-**scrcpy-wifi-module** is an automated network transport bridge designed to eliminate physical USB tethering while using [scrcpy](https://github.com/Genymobile/scrcpy). By tunneling Android USB packets over Wi-Fi and managing low-level host device bindings, it allows seamless, low-latency screen mirroring and device control.
+**scrcpy-wifi-module** is a launcher that removes the USB cable from [scrcpy](https://github.com/Genymobile/scrcpy).
+It finds your Android phone, pairs it over Wi-Fi (Wireless debugging, Android 11+), connects `adb`
+over TCP and opens scrcpy with a quality profile suited to the link. If the connection drops, it reconnects by itself.
+
+It works in three situations:
+
+| Where the phone is | How it connects | Command |
+|---|---|---|
+| Same Wi-Fi as the PC | ADB over TCP in the local network (mDNS discovery, pairing code) | `START.bat` |
+| Any other network (mobile data, another Wi-Fi) | Tailscale: `adb connect 100.x.y.z:5555`, no server or router setup | `START.bat remote` |
+| Any network, without Tailscale | Built-in tunnel app on the phone dials the PC (PC must be reachable from the internet) | `START.bat remote --tunnel-app` |
+
+The C++ "virtual USB cable" (`src/`) is a separate **experimental** proof of concept and is not
+used for mirroring.
 
 ---
 
@@ -32,6 +46,9 @@
 - 🧪 **Virtual USB Emulation (experimental)**: Proof-of-concept USB-over-IP bridge; not required and not used for normal mirroring.
 - 📊 **Adaptive Streaming & Telemetry**: Dynamic network analysis (ping, jitter, loss measurement) that auto-adjusts bitrate, resolution, and frame rates for Wi-Fi hotspots or unstable networks.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
+- 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
+- 📲 **Optional Tunnel App**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release download (`scrcpy-wifi-tunnel.apk`), fetched only when needed.
+- ♻️ **Auto-Reconnect**: If Wi-Fi or mobile data drops mid-session, scrcpy restarts by itself once the phone is reachable again.
 - 🧪 **Simulation Mode**: Integrated test environment with mock ADB daemons for testing without physical hardware.
 
 ---
@@ -103,17 +120,46 @@ sequenceDiagram
     App->>Transport: Close Socket & Unbind Virtual USB
 ```
 
+### Remote Mode (phone on another network)
+
+Unlike the virtual USB diagrams above, this part is **implemented and in use**.
+The phone and the PC are both behind NAT, so neither can accept a direct connection from the internet.
+Remote mode solves this in one of two ways:
+
+```mermaid
+flowchart LR
+    subgraph TS ["Default: Tailscale"]
+        direction LR
+        P1["Phone<br/>adbd :5555<br/>Tailscale 100.x.y.z"] <-->|"WireGuard, direct or via DERP relay"| C1["PC<br/>adb connect 100.x.y.z:5555<br/>scrcpy"]
+    end
+    subgraph APP ["--tunnel-app: reverse tunnel"]
+        direction LR
+        P2["Phone<br/>adbd :5555<br/>tunnel app"] -->|"TLS, phone dials the PC :29555"| C2["PC launcher<br/>127.0.0.1:15555<br/>adb + scrcpy"]
+    end
+```
+
+- **Tailscale** (recommended): both devices join your private Tailscale network.
+  `remote-pair` (once, over USB) enables `adb tcpip 5555` and remembers the phone's Tailscale address.
+  After that, `remote` finds the phone online, connects `adb` and starts scrcpy.
+- **Tunnel app**: the phone opens an outgoing TLS connection to the PC. The app pins the PC
+  certificate and proves itself with a per-phone HMAC key. The launcher exposes the stream as a
+  local `adb` device. The PC must be reachable on TCP `29555` (UPnP or a forwarded port).
+
+In both modes `adb` itself still asks for its usual RSA confirmation on the phone. After a phone
+reboot Android forgets `adb tcpip`, so connect the phone once and run `remote-pair` again.
+
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- **Host OS**: Windows 10/11 (64-bit) or Linux (Debian/Ubuntu, Arch — see [6. Linux](#6-linux-debianubuntu-and-arch))
+- **Host OS**: Windows 10/11 (64-bit) or Linux (Debian/Ubuntu, Arch — see [7. Linux](#7-linux-debianubuntu-and-arch))
 - **Dependencies**:
   - `Python 3.8+`
   - `scrcpy` and `adb` available in system `PATH`
   - `Node.js LTS` (optional, only for the CyberDeck Electron window)
+  - [`Tailscale`](https://tailscale.com/download) on the PC and the phone (optional, only for remote mode)
   - `CMake 3.15+` and a C++ compiler — **only** for the experimental virtual USB (`--experimental-usb`)
 
 ---
@@ -179,42 +225,46 @@ port is picked up via mDNS); close the scrcpy window to finish.
 #### Remote mode: phone on a different network (experimental)
 
 Mirroring works when the phone is **not** on your Wi-Fi, for example on mobile data.
-The phone can't accept connections from outside (mobile operators put it behind NAT),
-so it connects **to the PC** itself: the small Android app **scrcpy-wifi tunnel**
-(`android/`) opens an encrypted
-tunnel to the launcher, and the launcher exposes it as `127.0.0.1:15555` for `adb`/`scrcpy`.
-You don't need a VPN or any other third-party app.
+The recommended way uses **[Tailscale](https://tailscale.com/download)** (free for personal use).
+The PC and the phone join your private Tailscale network, and the launcher connects to the
+phone at its `100.x.y.z` address. You need no server of your own, no router settings and
+no open ports, and it works behind CGNAT as well.
 
-This is an **optional add-on**: the app is not inside the release archives. It is a
-separate release file, `scrcpy-wifi-tunnel.apk`, and `remote-pair` downloads it
-from GitHub Releases the first time you need it (cached in `build/tunnel/`).
-You can also download it yourself and put it there.
+1. Install Tailscale on the **PC** and on the **phone**, and sign in with the **same account** on both.
+2. Once, connect the phone to the PC over USB (or the same Wi-Fi) and run:
+   ```bash
+   START.bat remote-pair      # ./START.sh remote-pair  |  python tools/auto_run.py --tunnel-pair
+   ```
+   It checks Tailscale on the phone (and opens its store page if it's missing),
+   remembers the phone's Tailscale address and enables `adb tcpip 5555`.
+3. Every time, from any network:
+   ```bash
+   START.bat remote           # START_REMOTE.bat  |  ./START.sh remote  |  --tunnel
+   ```
+   The launcher finds the phone in Tailscale (`--pick <IP or name>` if you have several),
+   runs `adb connect 100.x.y.z:5555` and starts scrcpy with a quality profile for internet links
+   (capped at `medium`, override with `--quality`). If the link drops, it reconnects by itself.
 
+- **After every phone reboot** Android forgets `adb tcpip`. Connect the phone once and
+  run `remote-pair` again.
+- Keep Tailscale switched on on the phone. On Android it uses the VPN slot, so it can't run
+  together with another VPN.
+- If no direct path through the NAT can be found, Tailscale relays the traffic through its
+  DERP servers. It still works, just with a bit more latency. The launcher shows which path is used.
+
+**Alternative without Tailscale: the built-in tunnel app (`--tunnel-app`).** A small
+Android app (`android/`) connects **to the PC** over TLS (PC certificate pinned in the app, plus a
+per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this the PC must be
+reachable from the internet on TCP `29555`: enable UPnP on the router, or forward the port and pass
+`--tunnel-host <public IP or DDNS>`. This does not work behind CGNAT. The app is an optional
+download: it is a separate release file, `scrcpy-wifi-tunnel.apk`, and `remote-pair --tunnel-app`
+downloads it on demand into `build/tunnel/`.
 ```bash
-# Once: phone connected to this PC over USB (or the same Wi-Fi).
-# Downloads + installs the app, gives it the keys and the PC address, enables `adb tcpip 5555`.
-START.bat remote-pair          # ./START.sh remote-pair  |  python tools/auto_run.py --tunnel-pair
-
-# Every time, from any network: run this on the PC, then tap "Connect" in the app.
-START.bat remote               # START_REMOTE.bat  |  ./START.sh remote  |  --tunnel
+START.bat remote-pair --tunnel-app
+START.bat remote --tunnel-app        # then tap "Connect" in the app
 ```
-
-- **The PC must be reachable from the internet** on TCP `29555` (`--tunnel-port`).
-  The launcher opens the port on the router via **UPnP**, so UPnP must be on in the router settings.
-  Without UPnP, forward the port manually and pass `--tunnel-host <public IP or DDNS name>`
-  (use a DDNS name if your public IP changes). If your provider uses **CGNAT**
-  (the launcher warns about it), IPv4 from outside won't work. Then only IPv6 can work,
-  if both the provider and the router allow incoming connections.
-- **After every phone reboot** Android forgets `adb tcpip`. Connect the phone once
-  and run `remote-pair` again. The app shows "adb is NOT listening" when this is needed.
-- **Security:** TLS with the PC certificate pinned in the app, plus a per-phone key
-  (HMAC challenge). `adb` still asks for its usual RSA confirmation on the phone.
-  Pairing data lives in `build/tunnel/`.
-- **Quality** for internet links is capped at the `medium` profile (the phone's upload
-  is the bottleneck). Force it with `--quality low|medium|high`.
-- Protocol: `tools/scrcpy_wifi/tunnel.py` (docstring). Tests: `tests/python/test_tunnel.py`.
-  To check the Kotlin client against the Python server, run `python tests/python/interop_tunnel.py`
-  (needs JDK 17 + Android SDK).
+Protocol: `tools/scrcpy_wifi/tunnel.py`. Interop check of the Kotlin client against the Python
+server: `python tests/python/interop_tunnel.py` (needs JDK 17 + Android SDK).
 
 ---
 
@@ -283,6 +333,14 @@ START.bat --phone-ip 192.168.0.XX :: connect directly by IP (find it on the phon
 START_CONSOLE.bat                 :: console only, never opens a window
 ```
 
+Phone on another network (remote mode, see [Remote mode](#remote-mode-phone-on-a-different-network-experimental)):
+
+```cmd
+START.bat remote-pair             :: once, phone on USB: prepares it for remote access
+START_REMOTE.bat                  :: every time: finds the phone via Tailscale, opens scrcpy
+START.bat remote --pick NAME      :: several phones in Tailscale: choose one by IP or name
+```
+
 ### 5. Updating
 
 No need to delete the folder and re-download the ZIP from GitHub.
@@ -329,6 +387,16 @@ Typical problems:
 - **Phone not found** — make sure the PC and the phone share one Wi-Fi
   network and "Wireless debugging" is on (Android 11+).
   `START.bat --scan` also helps.
+- **PC and phone on the same Wi-Fi but they can't see each other** — the router
+  isolates clients (AP isolation / guest network, often Wi-Fi vs. cable). Turn the isolation
+  off in the router, or use remote mode via Tailscale, which doesn't care about it.
+- **Remote mode: "Tailscale on this PC is not signed in / not running"** — open
+  Tailscale from the tray and sign in, using the same account as on the phone.
+- **Remote mode: phone is online, but `adb connect` fails** — the phone was rebooted and forgot
+  `adb tcpip`. Connect it over USB and run `START.bat remote-pair`. If the phone asks
+  "Allow USB debugging?", allow it.
+- **Remote mode is slow** — the launcher prints whether Tailscale goes `direct` or through a
+  `relay`. A relay adds latency. Try `--quality low`.
 
 > **About the C++ compiler (MSVC) and the VHCI driver**: only needed for the
 > **experimental** "virtual USB cable" (`--experimental-usb`). Plain screen
@@ -393,6 +461,9 @@ For minimum latency and high-framerate performance:
 1. **5 GHz Band**: Ensure both the PC and Android device are connected to a 5 GHz Wi-Fi network.
 2. **Mobile Hotspot**: If using Windows Hotspot, configure the band to 5 GHz and disable *Power Saving* options for the host network adapter.
 3. **Quality Profile**: Use `--quality low` or `--quality medium` on congested wireless networks to prevent buffer bloat.
+4. **Remote mode**: over the internet the phone's upload speed is the bottleneck, so the launcher caps
+   quality at `medium` (1280 px, 6 Mbit/s, 30 fps). About 2–3 GB per hour of mirroring. On mobile data
+   with a weak signal use `--quality low`.
 
 ---
 
@@ -400,16 +471,17 @@ For minimum latency and high-framerate performance:
 
 ```text
 scrcpy-wifi-module/
-├── android/            # Phone app for remote mode (reverse tunnel, Kotlin, no dependencies)
+├── android/            # Optional phone app for remote mode without Tailscale (reverse tunnel, Kotlin)
 ├── src/                # Experimental C++ virtual USB bridge (agent_receiver / agent_sender)
 ├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
-├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI)
+├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI,
+│                       #   remote mode: remote.py, tailscale.py, tunnel.py, upnp.py, selfcert.py)
 ├── scripts/            # Build utilities and helper scripts (setup_windows.ps1, setup_linux.sh, package_release.py)
-├── .github/workflows/  # Release CI: builds Windows + Linux archives on version tags
-├── tests/              # C++ unit tests (ctest) + Python tests (tests/python, unittest)
+├── .github/workflows/  # Release CI: Windows + Linux archives and the separate tunnel APK on version tags
+├── tests/              # C++ unit tests (ctest) + Python tests (tests/python, unittest; tunnel/Tailscale in test_tunnel.py)
 ├── CMakeLists.txt      # Root CMake configuration
 ├── START.bat           # Launcher script for Windows (window first)
-├── START_REMOTE.bat    # Remote mode (phone on another network, via the tunnel app)
+├── START_REMOTE.bat    # Remote mode (phone on another network, via Tailscale or the tunnel app)
 ├── START.sh            # Launcher script for Linux (window first)
 ├── START_CONSOLE.bat / START_CONSOLE.sh  # Console-only launchers
 └── START_UI.bat / START_UI.sh            # Standalone CyberDeck Electron UI

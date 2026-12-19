@@ -138,11 +138,14 @@ def main():
     ap.add_argument("--electron-mode", action="store_true",
                     help="JSON event mode for Electron GUI")
     ap.add_argument("--tunnel", action="store_true",
-                    help="Remote mode: the phone is on ANY network (mobile data). Waits for the "
-                         "'scrcpy-wifi tunnel' app on the phone and starts scrcpy through it")
+                    help="Remote mode: the phone is on ANY network (mobile data). Finds the phone "
+                         "in Tailscale (or waits for the tunnel app with --tunnel-app) and starts scrcpy")
     ap.add_argument("--tunnel-pair", action="store_true",
-                    help="Pair the phone for remote mode (once, phone connected over USB or the "
-                         "same Wi-Fi): installs the app, sends it the keys, enables adb tcpip 5555")
+                    help="Prepare the phone for remote mode (once, phone over USB or the same "
+                         "Wi-Fi): checks Tailscale on it and enables adb tcpip 5555")
+    ap.add_argument("--tunnel-app", action="store_true",
+                    help="Remote mode via the built-in tunnel app instead of Tailscale "
+                         "(the PC must be reachable from the internet: UPnP / open port)")
     ap.add_argument("--tunnel-port", type=int, default=DEFAULT_TUNNEL_PORT,
                     help=f"TCP port the phone connects to (default {DEFAULT_TUNNEL_PORT})")
     ap.add_argument("--tunnel-host", default="",
@@ -193,9 +196,9 @@ def main():
     if args.tunnel_pair or args.tunnel:
         from .remote import pair_main, serve_main
         if args.tunnel_pair:
-            print("=== scrcpy over the internet - PAIRING the phone app ===", flush=True)
+            print("=== scrcpy over the internet - preparing the phone (remote-pair) ===", flush=True)
             return pair_main(args)
-        print("=== scrcpy over the internet - REMOTE mode (reverse tunnel) ===", flush=True)
+        print("=== scrcpy over the internet - REMOTE mode ===", flush=True)
         return serve_main(args)
 
     if args.electron_mode:

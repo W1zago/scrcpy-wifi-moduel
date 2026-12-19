@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
-from scrcpy_wifi import selfcert, tunnel, upnp  # noqa: E402
+from scrcpy_wifi import selfcert, tailscale, tunnel, upnp  # noqa: E402
 
 
 def _free_port():
@@ -362,7 +362,7 @@ class RemoteFlowTest(unittest.TestCase):
                 mock.patch.object(remote, "find_apk", lambda: apk), \
                 mock.patch.object(remote, "global_ipv6_addresses", lambda: []), \
                 mock.patch.object(remote, "lan_ipv4_address", lambda: "192.168.1.10"):
-            rc = remote.pair_main(self._args(tunnel_host="home.example.net"))
+            rc = remote.app_pair_main(self._args(tunnel_host="home.example.net"))
         self.assertEqual(rc, 0)
         devs = self.state.devices()
         self.assertEqual(len(devs), 1)
@@ -438,7 +438,7 @@ class RemoteFlowTest(unittest.TestCase):
                 mock.patch.object(remote, "download_apk", lambda: None), \
                 mock.patch.object(remote, "global_ipv6_addresses", lambda: []), \
                 mock.patch.object(remote, "lan_ipv4_address", lambda: "192.168.1.10"):
-            rc = remote.pair_main(self._args(yes=True))
+            rc = remote.app_pair_main(self._args(yes=True))
         self.assertEqual(rc, 1)
         self.assertFalse(any("am start" in " ".join(map(str, c)) for c in self.cmds))
 
@@ -447,7 +447,7 @@ class RemoteFlowTest(unittest.TestCase):
         from scrcpy_wifi import remote
         with mock.patch.object(remote, "TunnelState", lambda: self.state), \
                 mock.patch.object(remote.shutil, "which", lambda n: n):
-            self.assertEqual(remote.serve_main(self._args()), 2)
+            self.assertEqual(remote.app_serve_main(self._args()), 2)
 
     def test_serve_waits_for_phone_and_starts_scrcpy(self):
         import functools
@@ -477,7 +477,7 @@ class RemoteFlowTest(unittest.TestCase):
                 mock.patch.object(remote, "run", self._fake_run), \
                 mock.patch.object(remote, "adb_connect_fast", lambda ip, port, timeout=5.0: True), \
                 mock.patch.object(remote, "run_scrcpy_supervised", fake_scrcpy):
-            t = threading.Thread(target=lambda: result.setdefault("rc", remote.serve_main(args)))
+            t = threading.Thread(target=lambda: result.setdefault("rc", remote.app_serve_main(args)))
             t.start()
             time.sleep(0.5)
             phone = FakePhone(tunnel.pairing_link(dev, ["127.0.0.1"], args.tunnel_port, fp),
@@ -492,6 +492,176 @@ class RemoteFlowTest(unittest.TestCase):
         self.assertEqual((started["ip"], started["port"]), ("127.0.0.1", local_port))
         self.assertEqual(started["echo"], b"CNXN")
         self.assertIn(["adb", "disconnect", f"127.0.0.1:{local_port}"], self.cmds)
+
+
+TS_STATUS = {
+    "BackendState": "Running",
+    "Self": {"HostName": "DESKTOP", "OS": "windows", "TailscaleIPs": ["100.64.0.1", "fd7a::1"],
+             "Online": True},
+    "Peer": {
+        "k1": {"HostName": "samsung-sm-a346e", "DNSName": "samsung-sm-a346e.tail1.ts.net.",
+               "OS": "android", "TailscaleIPs": ["100.101.1.2", "fd7a::2"], "Online": True,
+               "CurAddr": "", "Relay": "fra"},
+        "k2": {"HostName": "old-pixel", "OS": "android", "TailscaleIPs": ["100.101.1.3"],
+               "Online": False},
+        "k3": {"HostName": "laptop", "OS": "linux", "TailscaleIPs": ["100.101.1.4"], "Online": True,
+               "CurAddr": "1.2.3.4:41641"},
+    },
+}
+
+
+class TailscaleTest(unittest.TestCase):
+    def test_parse_status(self):
+        st = tailscale.parse_status(TS_STATUS)
+        self.assertEqual(st["state"], "Running")
+        self.assertEqual(st["self"]["ip"], "100.64.0.1")
+        self.assertEqual([p["name"] for p in st["peers"]], ["laptop", "samsung-sm-a346e", "old-pixel"])
+        phone = st["peers"][1]
+        self.assertEqual((phone["os"], phone["ip"], phone["online"], phone["direct"]),
+                         ("android", "100.101.1.2", True, False))
+        self.assertTrue(st["peers"][0]["direct"])
+        self.assertEqual([p["ip"] for p in tailscale.android_peers(st, online_only=True)], ["100.101.1.2"])
+
+    def test_pick_phone(self):
+        st = tailscale.parse_status(TS_STATUS)
+        self.assertEqual(tailscale.pick_phone(st)["ip"], "100.101.1.2")          # єдиний онлайн
+        self.assertEqual(tailscale.pick_phone(st, pick="old-pix")["ip"], "100.101.1.3")
+        self.assertEqual(tailscale.pick_phone(st, pick="100.101.1.4")["name"], "laptop")
+        self.assertIsNone(tailscale.pick_phone(st, pick="nope"))
+        two = dict(TS_STATUS, Peer=dict(TS_STATUS["Peer"], k2=dict(TS_STATUS["Peer"]["k2"], Online=True)))
+        st2 = tailscale.parse_status(two)
+        self.assertIsNone(tailscale.pick_phone(st2))                             # двоє — не вгадуємо
+        self.assertEqual(tailscale.pick_phone(st2, known_ips=["100.101.1.3"])["name"], "old-pixel")
+
+    def test_state_hints(self):
+        self.assertEqual(tailscale.state_hint(tailscale.parse_status(TS_STATUS)), "")
+        self.assertIn("not signed in", tailscale.state_hint(
+            tailscale.parse_status({"BackendState": "NeedsLogin", "AuthURL": "https://login.tailscale.com/a/x"})))
+        self.assertIn("turned off", tailscale.state_hint(tailscale.parse_status({"BackendState": "Stopped"})))
+        self.assertIn("not installed", tailscale.state_hint(None))
+
+    def test_phone_ip_prefers_tun_over_carrier_cgnat(self):
+        out = """1: lo: <LOOPBACK,UP> mtu 65536
+    inet 127.0.0.1/8 scope host lo
+14: rmnet_data2: <UP,LOWER_UP> mtu 1500
+    inet 100.80.12.7/30 scope global rmnet_data2
+40: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 1280
+    inet 100.101.1.2/32 scope global tun0
+"""
+        self.assertEqual(tailscale.phone_ip_from_adb(out), "100.101.1.2")
+        self.assertEqual(tailscale.phone_ip_from_adb(out.split("40: tun0")[0]), "")
+
+    def test_ping_parse(self):
+        from unittest import mock
+        text = ("pong from phone (100.101.1.2) via DERP(fra) in 63ms\n"
+                "pong from phone (100.101.1.2) via 5.6.7.8:41641 in 21ms\n")
+        with mock.patch.object(tailscale, "_run", lambda cli, a, timeout=10: (0, text, "")):
+            self.assertEqual(tailscale.ping_ms("100.101.1.2", cli="ts"), (21, "direct"))
+        with mock.patch.object(tailscale, "_run", lambda cli, a, timeout=10: (1, "", "timeout")):
+            self.assertEqual(tailscale.ping_ms("100.101.1.2", cli="ts"), (None, ""))
+
+
+class TailscaleFlowTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ts_file = Path(self._tmp.name) / "tailscale.json"
+        self.cmds = []
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _args(self, **kw):
+        import argparse
+        base = dict(pick="", no_scrcpy=False, quality="auto", tunnel_app=False, yes=False)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def _fake_run(self, cmd, timeout=30, **kw):
+        self.cmds.append(cmd)
+        tail = " ".join(cmd[3:]) if cmd[:2] == ["adb", "-s"] else ""
+        if "ro.product.model" in tail:
+            return 0, "SM-A346E\n"
+        if tail.startswith("shell pm path com.tailscale.ipn"):
+            return 0, "package:/data/app/base.apk\n"
+        if tail.startswith("shell ip -4 addr"):
+            return 0, "40: tun0: <UP>\n    inet 100.101.1.2/32 scope global tun0\n"
+        return 0, ""
+
+    def test_dispatch(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        with mock.patch.object(remote.tailscale, "find_cli", lambda: "ts"):
+            self.assertTrue(remote.use_tailscale(self._args()))
+            self.assertFalse(remote.use_tailscale(self._args(tunnel_app=True)))
+        with mock.patch.object(remote.tailscale, "find_cli", lambda: None):
+            self.assertFalse(remote.use_tailscale(self._args()))
+
+    def test_pair_checks_phone_and_enables_tcpip(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        with mock.patch.object(remote, "TS_FILE", self.ts_file), \
+                mock.patch.object(remote.shutil, "which", lambda n: n), \
+                mock.patch.object(remote, "run", self._fake_run), \
+                mock.patch.object(remote, "adb_devices", lambda: [("RFCX20", "device", "usb")]), \
+                mock.patch.object(remote.tailscale, "status",
+                                  lambda cli=None: tailscale.parse_status(TS_STATUS)):
+            rc = remote.ts_pair_main(self._args())
+            self.assertEqual(rc, 0)
+            self.assertEqual(remote._ts_known()[0]["ip"], "100.101.1.2")
+        self.assertTrue(any(c[-2:] == ["tcpip", "5555"] for c in self.cmds))
+        self.assertFalse(any("market://" in " ".join(c) for c in self.cmds))
+
+    def test_pair_opens_store_when_tailscale_missing_on_phone(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+
+        def run_no_app(cmd, timeout=30, **kw):
+            if "pm path com.tailscale.ipn" in " ".join(cmd):
+                self.cmds.append(cmd)
+                return 0, ""
+            if "ip -4 addr" in " ".join(cmd):
+                self.cmds.append(cmd)
+                return 0, ""
+            return self._fake_run(cmd, timeout)
+        with mock.patch.object(remote, "TS_FILE", self.ts_file), \
+                mock.patch.object(remote.shutil, "which", lambda n: n), \
+                mock.patch.object(remote, "run", run_no_app), \
+                mock.patch.object(remote, "adb_devices", lambda: [("RFCX20", "device", "usb")]), \
+                mock.patch.object(remote.tailscale, "status",
+                                  lambda cli=None: tailscale.parse_status(TS_STATUS)):
+            self.assertEqual(remote.ts_pair_main(self._args()), 2)
+        self.assertTrue(any("market://details?id=com.tailscale.ipn" in " ".join(c) for c in self.cmds))
+        self.assertTrue(any(c[-2:] == ["tcpip", "5555"] for c in self.cmds))
+
+    def test_serve_connects_and_starts_scrcpy(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        started, recorded = {}, []
+
+        def fake_scrcpy(cmd, ip=None, port=None, **kw):
+            started.update(cmd=cmd, ip=ip, port=port)
+            return 0
+        with mock.patch.object(remote, "TS_FILE", self.ts_file), \
+                mock.patch.object(remote.shutil, "which", lambda n: n), \
+                mock.patch.object(remote, "run", self._fake_run), \
+                mock.patch.object(remote.tailscale, "ping_ms", lambda ip, cli=None: (63, "relay DERP(fra)")), \
+                mock.patch.object(remote, "adb_connect_fast", lambda ip, port, timeout=5.0: True), \
+                mock.patch.object(remote, "record_connection", lambda *a: recorded.append(a)), \
+                mock.patch.object(remote, "run_scrcpy_supervised", fake_scrcpy):
+            rc = remote.ts_serve_main(self._args(), tailscale.parse_status(TS_STATUS))
+        self.assertEqual(rc, 0)
+        self.assertEqual(started["cmd"][:3], ["scrcpy", "-s", "100.101.1.2:5555"])
+        self.assertIn("-b", started["cmd"])  # RTT 63 мс -> профіль medium
+        self.assertEqual((started["ip"], started["port"]), ("100.101.1.2", 5555))
+        self.assertEqual(recorded[0][:2], ("100.101.1.2", 5555))
+        self.assertIn(["adb", "disconnect", "100.101.1.2:5555"], self.cmds)
+
+    def test_serve_refuses_when_pc_not_signed_in(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        with mock.patch.object(remote.shutil, "which", lambda n: n):
+            rc = remote.ts_serve_main(self._args(), tailscale.parse_status({"BackendState": "NeedsLogin"}))
+        self.assertEqual(rc, 2)
 
 
 class UpnpParseTest(unittest.TestCase):

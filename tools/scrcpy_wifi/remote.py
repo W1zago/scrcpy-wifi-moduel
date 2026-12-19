@@ -1,10 +1,15 @@
-"""Віддалений режим: телефон у будь-якій мережі (мобільний інтернет) через зворотний тунель.
+"""Віддалений режим: телефон у будь-якій мережі (мобільний інтернет).
 
-  --tunnel-pair  один раз, коли телефон підключено до ПК (USB або та сама Wi-Fi):
-                 ставить програму на телефон, передає їй ключі і адресу ПК,
-                 вмикає adb tcpip 5555 (adbd слухає на телефоні до перезавантаження).
-  --tunnel       кожного разу: чекає, поки програма на телефоні підключиться,
-                 і запускає scrcpy через 127.0.0.1:<локальний порт>.
+Два способи:
+  1) Tailscale (за замовчуванням, якщо він є на ПК): телефон і ПК в одній мережі
+     Tailscale, ПК підключається до телефону як `adb connect 100.x.y.z:5555`.
+     Ні свого сервера, ні налаштування роутера не потрібно.
+  2) --tunnel-app: своя програма на телефоні відкриває зворотний тунель до ПК
+     (ПК має бути доступний з інтернету: UPnP / відкритий порт).
+
+  --tunnel-pair  один раз, телефон по USB (або в тій самій Wi-Fi): готує телефон
+                 і вмикає adb tcpip 5555 (adbd слухає на телефоні до перезавантаження).
+  --tunnel       кожного разу: знаходить телефон і запускає scrcpy.
 """
 import json
 import os
@@ -17,10 +22,11 @@ import zipfile
 from .adb import adb_connect_fast, adb_devices
 from .common import ROOT, ask_yes_no, log, run
 from .quality import QUALITY_PROFILES, pick_quality_profile
+from .history import record_connection
 from .scrcpy import run_scrcpy_supervised
 from .tunnel import (APP_PACKAGE, DEFAULT_ADBD_PORT, TUNNEL_DIR, TunnelServer, TunnelState,
                      global_ipv6_addresses, lan_ipv4_address, pairing_link)
-from . import upnp
+from . import tailscale, upnp
 
 # Програма для телефону — НЕОБОВ'ЯЗКОВА частина: в архіві релізу її немає,
 # вона лежить окремим файлом релізу і докачується тільки для віддаленого режиму.
@@ -176,7 +182,200 @@ def _adb_out(serial, *args, timeout=20):
     return rc, (out or "").strip()
 
 
+def _ensure_tcpip(serial):
+    """adbd телефону має слухати TCP 5555 (скидається після перезавантаження телефону)."""
+    _, tcp_port = _adb_out(serial, "shell", "getprop", "service.adb.tcp.port")
+    if tcp_port.strip() != str(DEFAULT_ADBD_PORT):
+        log(f"Switching adbd on the phone to TCP {DEFAULT_ADBD_PORT} (adb tcpip) - "
+            "the adb connection to the phone restarts for a few seconds.")
+        _adb_out(serial, "tcpip", str(DEFAULT_ADBD_PORT), timeout=30)
+    else:
+        log(f"adbd on the phone already listens on TCP {DEFAULT_ADBD_PORT}.")
+
+
+def _need_adb():
+    if shutil.which("adb"):
+        return True
+    log("ERROR: adb is missing (winget install Google.PlatformTools or START.bat install).")
+    return False
+
+
+# ================= Tailscale (основний спосіб) =================
+
+TS_FILE = TUNNEL_DIR / "tailscale.json"
+
+
+def _ts_known():
+    try:
+        return [d for d in json.loads(TS_FILE.read_text(encoding="utf-8")).get("phones", [])
+                if d.get("ip")]
+    except Exception:
+        return []
+
+
+def _ts_remember(ip, name="", serial=""):
+    items = [d for d in _ts_known() if d["ip"] != ip]
+    items.insert(0, {"ip": ip, "name": name, "serial": serial, "seen": int(time.time())})
+    try:
+        TS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TS_FILE.write_text(json.dumps({"phones": items[:10]}, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+    except OSError:
+        pass
+
+
+def use_tailscale(args):
+    """Tailscale — за замовчуванням, якщо він є на ПК; --tunnel-app = своя програма-тунель."""
+    return not getattr(args, "tunnel_app", False) and tailscale.find_cli() is not None
+
+
+def ts_pair_main(args):
+    """Підготувати телефон до роботи через Tailscale (телефон по USB або в тій самій Wi-Fi)."""
+    if not _need_adb():
+        return 1
+    st = tailscale.status()
+    hint = tailscale.state_hint(st)
+    if hint:
+        log(f"WARNING: {hint}")
+    run(["adb", "start-server"], timeout=30)
+    picked = _pick_device(args.pick or None)
+    if not picked:
+        log("No phone connected over adb. Connect it by USB (or the same Wi-Fi) once and run "
+            "remote-pair again: it enables 'adb tcpip 5555', needed for access over Tailscale.")
+        return 2
+    serial = picked[0]
+    _, model = _adb_out(serial, "shell", "getprop", "ro.product.model")
+    log(f"Phone: {serial} ({model or 'unknown model'}, {picked[2]}).")
+    ok = True
+    _, installed = _adb_out(serial, "shell", "pm", "path", tailscale.ANDROID_APP)
+    if not installed.startswith("package:"):
+        ok = False
+        log("Tailscale is not installed on the phone - opening it in the store on the phone...")
+        _adb_out(serial, "shell",
+                 f"am start -a android.intent.action.VIEW -d 'market://details?id={tailscale.ANDROID_APP}'")
+        log("  Install Tailscale on the phone and sign in with the SAME account as on this PC.")
+    _, addrs = _adb_out(serial, "shell", "ip", "-4", "addr")
+    ts_ip = tailscale.phone_ip_from_adb(addrs)
+    if ts_ip:
+        _ts_remember(ts_ip, model, serial)
+        log(f"Phone address in Tailscale: {ts_ip}")
+        if st and st["state"] == "Running":
+            if any(p["ip"] == ts_ip for p in st["peers"]):
+                log("This PC sees the phone in its Tailscale network - OK.")
+            else:
+                ok = False
+                log("WARNING: this PC does not see the phone in its Tailscale network - "
+                    "sign in on both with the same account.")
+    elif installed.startswith("package:"):
+        ok = False
+        log("Tailscale on the phone is not connected: open it on the phone and turn it on.")
+    _ensure_tcpip(serial)
+    log("")
+    if ok and not hint:
+        log("===== READY =====")
+        log("Now, from any network (mobile data too): run START.bat remote on the PC.")
+        log("Keep Tailscale turned on on the phone. Nothing else to tap.")
+    else:
+        log("===== ALMOST READY =====")
+        log("Fix the items above, then run remote-pair again (the phone still on USB).")
+    log("After a phone REBOOT, connect it to this PC once and run remote-pair again "
+        "(Android forgets 'adb tcpip' on reboot).")
+    return 0 if ok and not hint else 2
+
+
+def ts_serve_main(args, st):
+    """Знайти телефон у Tailscale, підключити adb і запустити scrcpy."""
+    if not _need_adb():
+        return 1
+    hint = tailscale.state_hint(st)
+    if hint:
+        log(f"ERROR: {hint}")
+        return 2
+    known = [d["ip"] for d in _ts_known()]
+    target = ""
+    try:
+        peer, announced = None, False
+        while peer is None:
+            peer = tailscale.pick_phone(st, known, args.pick or "")
+            if peer and not peer["online"]:
+                peer = None
+            if peer:
+                break
+            if not announced:
+                phones = tailscale.android_peers(st)
+                if phones:
+                    log("Phones in your Tailscale network: " + ", ".join(
+                        f"{p['name']} {p['ip']} ({'online' if p['online'] else 'offline'})" for p in phones))
+                if len([p for p in phones if p["online"]]) > 1 and not known:
+                    log("Several phones are online - pick one: START.bat remote --pick <IP or name>")
+                    return 2
+                log("Waiting for the phone: turn on Tailscale on it (Ctrl+C to stop)...")
+                announced = True
+            time.sleep(3)
+            st = tailscale.status() or st
+        ip = peer["ip"]
+        target = f"{ip}:{DEFAULT_ADBD_PORT}"
+        rtt, via = tailscale.ping_ms(ip)
+        log(f"Phone '{peer['name']}' in Tailscale: {ip}"
+            + (f", {via}" if via else "") + (f", RTT {rtt} ms" if rtt is not None else "") + ".")
+        run(["adb", "start-server"], timeout=30)
+        connected = False
+        for attempt in range(1, 4):
+            if adb_connect_fast(ip, DEFAULT_ADBD_PORT, timeout=10.0):
+                connected = True
+                break
+            log(f"adb is not connected yet (attempt {attempt}/3). If the phone asks "
+                "'Allow USB debugging?' - allow it.")
+        if not connected:
+            log(f"ERROR: adb could not connect to {target}.")
+            log("  Usually adb on the phone is not listening on 5555 after a reboot: connect the "
+                "phone to this PC once and run START.bat remote-pair.")
+            return 2
+        _ts_remember(ip, peer["name"])
+        record_connection(ip, DEFAULT_ADBD_PORT, peer["name"])
+        if args.no_scrcpy:
+            log(f"Phone ready: adb -s {target} ... (--no-scrcpy).")
+            return 0
+        if not shutil.which("scrcpy"):
+            log(f"Phone ready as {target}, but scrcpy is missing (winget install Genymobile.scrcpy).")
+            return 1
+        cmd = ["scrcpy", "-s", target] + _tunnel_quality(args, rtt)
+        log(f"Starting scrcpy over Tailscale ({target}); it reconnects by itself when the "
+            "phone's internet drops. Close the window to finish.")
+        rc = run_scrcpy_supervised(cmd, ip=ip, port=DEFAULT_ADBD_PORT, reconnect_timeout=120)
+        return 0 if rc in (0, 2) else rc
+    except KeyboardInterrupt:
+        log("Ctrl+C - stopping.")
+        return 0
+    finally:
+        if target:
+            run(["adb", "disconnect", target], timeout=10)
+
+
 def pair_main(args):
+    if use_tailscale(args):
+        log("Remote mode via Tailscale (use --tunnel-app for the built-in tunnel app instead).")
+        return ts_pair_main(args)
+    if not getattr(args, "tunnel_app", False):
+        log("Tailscale is not installed on this PC - using the built-in tunnel app. "
+            "(Easier: install Tailscale on the PC and the phone: https://tailscale.com/download)")
+    return app_pair_main(args)
+
+
+def serve_main(args):
+    if use_tailscale(args):
+        st = tailscale.status()
+        if tailscale.state_hint(st) and TunnelState().devices():
+            log(f"{tailscale.state_hint(st)} Falling back to the built-in tunnel app.")
+            return app_serve_main(args)
+        return ts_serve_main(args, st)
+    return app_serve_main(args)
+
+
+# ================= своя програма-тунель (--tunnel-app) =================
+
+
+def app_pair_main(args):
     if not shutil.which("adb"):
         log("ERROR: adb is missing (winget install Google.PlatformTools or START.bat install).")
         return 1
@@ -233,13 +432,7 @@ def pair_main(args):
         log("ERROR: could not open the app with the pairing link. Paste it manually:")
         log(f"  {link}")
     # adbd на телефоні має слухати TCP 5555 — туди підключається програма зсередини телефону
-    _, tcp_port = _adb_out(serial, "shell", "getprop", "service.adb.tcp.port")
-    if tcp_port.strip() != str(DEFAULT_ADBD_PORT):
-        log(f"Switching adbd on the phone to TCP {DEFAULT_ADBD_PORT} (adb tcpip) - "
-            "the adb connection to the phone restarts for a few seconds.")
-        _adb_out(serial, "tcpip", str(DEFAULT_ADBD_PORT), timeout=30)
-    else:
-        log(f"adbd on the phone already listens on TCP {DEFAULT_ADBD_PORT}.")
+    _ensure_tcpip(serial)
     log("")
     log("===== PAIRED =====")
     log(f"Phone: {model or serial}  ->  will be 127.0.0.1:{dev['local_port']} on this PC.")
@@ -328,7 +521,7 @@ def _tunnel_quality(args, rtt_ms):
     return list(QUALITY_PROFILES[prof][0])
 
 
-def serve_main(args):
+def app_serve_main(args):
     if not shutil.which("adb"):
         log("ERROR: adb is missing (winget install Google.PlatformTools or START.bat install).")
         return 1
@@ -336,7 +529,7 @@ def serve_main(args):
     devices = state.devices()
     if not devices:
         log("No paired phones. First connect the phone to this PC (USB or the same Wi-Fi) and run:")
-        log("  START.bat remote-pair   (./START.sh remote-pair, or: python tools/auto_run.py --tunnel-pair)")
+        log("  START.bat remote-pair --tunnel-app   (or: python tools/auto_run.py --tunnel-pair --tunnel-app)")
         return 2
     state.ensure_cert()
     try:
