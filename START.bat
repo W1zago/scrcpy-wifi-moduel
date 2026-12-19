@@ -26,6 +26,8 @@ if "%~1"=="check" goto :CHECK
 if "%~1"=="dry-run" goto :DRYRUN
 if "%~1"=="install" goto :INSTALL
 if "%~1"=="update" goto :UPDATE
+if "%~1"=="remote" goto :REMOTE
+if "%~1"=="remote-pair" goto :REMOTEPAIR
 if "%~1"=="--update" goto :UPDATE
 if "%~1"=="--update-check" goto :UPDATECHECK
 if "%~1"=="" goto :AUTO
@@ -61,6 +63,16 @@ goto :DONE
 
 :UPDATECHECK
 %PY% tools\auto_run.py --update-check
+goto :DONE
+
+:REMOTE
+REM phone on any network (mobile data) through the reverse tunnel app
+%PY% tools\auto_run.py --tunnel %2 %3 %4 %5
+goto :DONE
+
+:REMOTEPAIR
+REM once, phone connected over USB or the same Wi-Fi
+%PY% tools\auto_run.py --tunnel-pair %2 %3 %4 %5
 goto :DONE
 
 :CUSTOM

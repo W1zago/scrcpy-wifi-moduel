@@ -176,6 +176,46 @@ port is picked up via mDNS); close the scrcpy window to finish.
 - Errors stay on screen with the reason and what to do
   (wrong pairing code, port closed, phone on another network, not authorized...).
 
+#### Remote mode: phone on a different network (experimental)
+
+Mirroring works when the phone is **not** on your Wi-Fi, for example on mobile data.
+The phone can't accept connections from outside (mobile operators put it behind NAT),
+so it connects **to the PC** itself: the small Android app **scrcpy-wifi tunnel**
+(`android/`) opens an encrypted
+tunnel to the launcher, and the launcher exposes it as `127.0.0.1:15555` for `adb`/`scrcpy`.
+You don't need a VPN or any other third-party app.
+
+This is an **optional add-on**: the app is not inside the release archives. It is a
+separate release file, `scrcpy-wifi-tunnel.apk`, and `remote-pair` downloads it
+from GitHub Releases the first time you need it (cached in `build/tunnel/`).
+You can also download it yourself and put it there.
+
+```bash
+# Once: phone connected to this PC over USB (or the same Wi-Fi).
+# Downloads + installs the app, gives it the keys and the PC address, enables `adb tcpip 5555`.
+START.bat remote-pair          # ./START.sh remote-pair  |  python tools/auto_run.py --tunnel-pair
+
+# Every time, from any network: run this on the PC, then tap "Connect" in the app.
+START.bat remote               # START_REMOTE.bat  |  ./START.sh remote  |  --tunnel
+```
+
+- **The PC must be reachable from the internet** on TCP `29555` (`--tunnel-port`).
+  The launcher opens the port on the router via **UPnP**, so UPnP must be on in the router settings.
+  Without UPnP, forward the port manually and pass `--tunnel-host <public IP or DDNS name>`
+  (use a DDNS name if your public IP changes). If your provider uses **CGNAT**
+  (the launcher warns about it), IPv4 from outside won't work. Then only IPv6 can work,
+  if both the provider and the router allow incoming connections.
+- **After every phone reboot** Android forgets `adb tcpip`. Connect the phone once
+  and run `remote-pair` again. The app shows "adb is NOT listening" when this is needed.
+- **Security:** TLS with the PC certificate pinned in the app, plus a per-phone key
+  (HMAC challenge). `adb` still asks for its usual RSA confirmation on the phone.
+  Pairing data lives in `build/tunnel/`.
+- **Quality** for internet links is capped at the `medium` profile (the phone's upload
+  is the bottleneck). Force it with `--quality low|medium|high`.
+- Protocol: `tools/scrcpy_wifi/tunnel.py` (docstring). Tests: `tests/python/test_tunnel.py`.
+  To check the Kotlin client against the Python server, run `python tests/python/interop_tunnel.py`
+  (needs JDK 17 + Android SDK).
+
 ---
 
 ## ⬇️ Download & Usage
@@ -360,6 +400,7 @@ For minimum latency and high-framerate performance:
 
 ```text
 scrcpy-wifi-module/
+├── android/            # Phone app for remote mode (reverse tunnel, Kotlin, no dependencies)
 ├── src/                # Experimental C++ virtual USB bridge (agent_receiver / agent_sender)
 ├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
 ├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI)
@@ -368,6 +409,7 @@ scrcpy-wifi-module/
 ├── tests/              # C++ unit tests (ctest) + Python tests (tests/python, unittest)
 ├── CMakeLists.txt      # Root CMake configuration
 ├── START.bat           # Launcher script for Windows (window first)
+├── START_REMOTE.bat    # Remote mode (phone on another network, via the tunnel app)
 ├── START.sh            # Launcher script for Linux (window first)
 ├── START_CONSOLE.bat / START_CONSOLE.sh  # Console-only launchers
 └── START_UI.bat / START_UI.sh            # Standalone CyberDeck Electron UI
