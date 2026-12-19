@@ -53,6 +53,8 @@ class ReportFailureTest(unittest.TestCase):
     def test_run_hidden_reports_only_on_error(self):
         calls = []
         orig_setup, orig_report = hidden.setup_hidden_logging, hidden.report_failure
+        orig_acquire = hidden.acquire_single_instance
+        hidden.acquire_single_instance = lambda: True  # не чіпати м'ютекс справжньої програми
         hidden.setup_hidden_logging = lambda: None
         hidden.report_failure = lambda rc: calls.append(rc)
         try:
@@ -69,7 +71,34 @@ class ReportFailureTest(unittest.TestCase):
                     sys.stderr = err
         finally:
             hidden.setup_hidden_logging, hidden.report_failure = orig_setup, orig_report
+            hidden.acquire_single_instance = orig_acquire
         self.assertEqual(calls, [2, 1])
+
+    def test_second_copy_exits_quietly_without_touching_log(self):
+        calls = []
+        orig = (hidden.acquire_single_instance, hidden.focus_existing_window,
+                hidden.setup_hidden_logging, hidden.report_failure)
+        hidden.acquire_single_instance = lambda: False
+        hidden.focus_existing_window = lambda: calls.append("focus")
+        hidden.setup_hidden_logging = lambda: calls.append("log")
+        hidden.report_failure = lambda rc: calls.append(("fail", rc))
+        try:
+            self.assertEqual(hidden.run_hidden(lambda: calls.append("main") or 1), 0)
+        finally:
+            (hidden.acquire_single_instance, hidden.focus_existing_window,
+             hidden.setup_hidden_logging, hidden.report_failure) = orig
+        self.assertEqual(calls, ["focus"])
+
+
+@unittest.skipUnless(os.name == "nt", "named mutex is Windows-only")
+class SingleInstanceTest(unittest.TestCase):
+    def test_second_process_sees_the_mutex(self):
+        name = f"Local\\scrcpy-wifi-test-{os.getpid()}"
+        self.assertTrue(hidden.acquire_single_instance(name))
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from scrcpy_wifi import hidden; "
+                "sys.exit(0 if hidden.acquire_single_instance(sys.argv[2]) else 5)")
+        r = subprocess.run([sys.executable, "-c", code, str(ROOT / "tools"), name], timeout=60)
+        self.assertEqual(r.returncode, 5)
 
 
 if __name__ == "__main__":
