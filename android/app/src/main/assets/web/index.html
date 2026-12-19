@@ -28,6 +28,25 @@
 
   <main class="flex-1 w-full max-w-md mx-auto px-space-md py-space-lg flex flex-col gap-space-md">
 
+    <!-- Нова версія програми (GitHub Releases): ставиться тільки після натискання -->
+    <section id="update-card" class="hidden card-in bg-primary-container/15 border border-primary/30 rounded-xl p-space-md flex-col gap-space-sm">
+      <div class="flex items-start gap-space-sm">
+        <span class="material-symbols-outlined text-primary text-[22px] shrink-0">system_update_alt</span>
+        <div class="flex-1 min-w-0 flex flex-col gap-1">
+          <h2 id="update-title" class="text-title-md text-on-surface"></h2>
+          <p id="update-text" class="text-body-sm text-on-surface"></p>
+          <p id="update-note" class="text-body-sm text-on-surface-variant"></p>
+        </div>
+      </div>
+      <div id="update-progress" class="hidden w-full h-[3px] bg-surface-container-highest rounded-full overflow-hidden">
+        <div id="update-progress-bar" class="h-full w-0 bg-primary rounded-full transition-all duration-200"></div>
+      </div>
+      <button id="update-btn" type="button" class="w-full bg-primary-container hover:bg-primary text-on-primary-container border border-primary/20 rounded-xl py-2.5 text-label-md transition-colors duration-150 flex items-center justify-center gap-space-sm">
+        <span class="material-symbols-outlined text-[18px]">download</span>
+        <span id="update-btn-text"></span>
+      </button>
+    </section>
+
     <!-- Статус тунелю -->
     <section class="card-in bg-surface-container border border-outline-variant rounded-xl p-space-lg soft-shadow flex flex-col gap-space-md">
       <div class="flex items-center justify-between gap-space-sm">
@@ -137,7 +156,10 @@
   <footer class="w-full bg-surface-container-low border-t border-outline-variant mt-auto">
     <div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md py-space-xs">
       <span class="text-label-sm text-on-surface-variant">Virtual USB Cable • scrcpy-wifi-module</span>
-      <span class="text-label-sm text-primary">ADB Wi-Fi</span>
+      <button id="version-btn" type="button" class="text-label-sm text-primary flex items-center gap-1">
+        <span class="material-symbols-outlined text-[14px]">update</span>
+        <span id="version-text">ADB Wi-Fi</span>
+      </button>
     </div>
   </footer>
 

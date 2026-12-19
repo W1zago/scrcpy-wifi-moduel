@@ -372,7 +372,19 @@ START.bat remote --pick NAME      :: several phones in Tailscale: choose one by 
 ### 5. Updating
 
 No need to delete the folder and re-download the ZIP from GitHub.
-Run the built-in updater explicitly (no automatic checks on startup):
+
+**From the app window:** on start the window asks GitHub once whether a newer
+version exists (it downloads nothing by itself). If there is one, the version
+chip in the title bar lights up and a banner offers **Update**: the app
+downloads it, closes, installs and opens again. Click the version chip to check
+by hand. In a git checkout the window only suggests `git pull`.
+
+**Phone app (remote mode):** if a phone connected over ADB has an older
+`scrcpy-wifi tunnel` app, the window offers to update it — installed over ADB,
+nothing to tap on the phone. The app on the phone also checks for updates
+itself (card at the top; tap the version in the footer to check again).
+
+Or run the updater from the console:
 
 ```cmd
 START.bat update              :: download + install the latest release
@@ -392,6 +404,19 @@ How it works: the updater fetches the latest GitHub Release for your OS
 current install to `backup_v<old>/`, then applies the files after the
 Python process exits (`apply_update.bat` / `apply_update.sh`) and writes
 the new version to the `VERSION` file.
+
+**For maintainers — signing the phone app.** Android installs an update only
+if it is signed with the same key as the installed app. Run once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_android_signing.ps1
+```
+
+It creates the key in `%USERPROFILE%\.scrcpy-wifi\signing\`, writes
+`android\keystore.properties` (git-ignored) and, with your confirmation, uploads
+it as GitHub Actions secrets. **Back up both files.** The APK version comes from
+`VERSION` (the release tag must match it). Phones with an app built before the
+fixed key need one uninstall + install (pairing is redone once).
 
 > **Note:** set your repository in `tools/updater.py` (`REPO`) or via the
 > `SCRCPY_WIFI_REPO` env var (`owner/repo`), otherwise the check reports

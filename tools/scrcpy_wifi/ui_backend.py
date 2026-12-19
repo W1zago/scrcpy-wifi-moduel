@@ -32,6 +32,20 @@ from .scrcpy import launch_scrcpy_for_device
 from . import unlock as phone_unlock
 
 NET_NAME = "Host on network (port unknown)"
+
+
+# Вікно перевідкривається після кожного scrcpy — не смикаємо GitHub API щоразу
+_UPDATE_CACHE = {"time": 0.0, "info": None}
+UPDATE_CACHE_SEC = 1800
+
+
+def _load_updater():
+    """tools/updater.py лежить поза пакетом — вантажимо за шляхом (як cli.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("updater", str(ROOT / "tools" / "updater.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 ELECTRON_LIBS = ("libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 "
                  "libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2")
 
@@ -61,6 +75,8 @@ class UiSession:
         self.scan_serials = set()    # серійники, які скан сам підключив (get_device_info)
         self.preexisting = None      # TCP-серійники, підключені ДО вікна — їх не чіпаємо
         self.busy = set()            # IP, до яких зараз іде підключення
+        self.update_release = None   # остання знайдена версія на GitHub (fetch_release_info)
+        self.updating = False        # оновлення вже качається
 
     # ---------------- події ----------------
 
@@ -130,6 +146,7 @@ class UiSession:
         # Контрольний знімок всього списку: окремі device-found могли загубитись
         self.send("device-list", snap)
         self.status(f"Search finished. Found {len(snap)} devices.")
+        self._check_phone_apps()
 
     def _report_recent(self):
         """Недавні пристрої, які зараз відповідають — одразу нагору, без чекання скану."""
@@ -264,9 +281,162 @@ class UiSession:
             self.send_history()
         elif kind == "history":
             self.send_history()
+        elif kind == "update-check":
+            self.check_update(manual=True)
+        elif kind == "update-install":
+            self.install_update()
+        elif kind == "phone-app-update":
+            self._spawn(self.update_phone_app, cmd["ip"].strip())
         elif kind == "close":
             return "close"
         return None
+
+    # ---------------- оновлення з GitHub Releases ----------------
+
+    def check_update(self, manual=False):
+        """Тільки перевірка (один запит до GitHub API), нічого не качає."""
+        threading.Thread(target=self._check_update, args=(manual,), daemon=True).start()
+
+    def _check_update(self, manual):
+        try:
+            up = _load_updater()
+            cur = up.current_version()
+            base = {"current": cur, "dev": up.is_dev_checkout(), "manual": manual}
+        except Exception as e:
+            self.send("update-info", {"state": "error", "manual": manual, "message": str(e)})
+            return
+        try:
+            info = _UPDATE_CACHE["info"]
+            if manual or not info or time.time() - _UPDATE_CACHE["time"] > UPDATE_CACHE_SEC:
+                info = up.fetch_release_info()
+                _UPDATE_CACHE.update(time=time.time(), info=info)
+        except Exception as e:
+            self.send("update-info", {**base, "state": "error", "message": str(e)})
+            return
+        self.update_release = info
+        newer = up.is_newer(info["tag"], cur)
+        self.send("update-info", {**base, "state": "available" if newer else "latest",
+                                  "latest": info["tag"], "page": info["page"],
+                                  "notes": info["notes"], "size": info["size"]})
+
+    def install_update(self):
+        """Скачати нову версію, закрити програму, застосувати й запустити знову."""
+        with self.lock:
+            if self.updating:
+                return
+            self.updating = True
+        threading.Thread(target=self._install_update, daemon=True).start()
+
+    def _install_update(self):
+        def fail(message):
+            self.send("update-result", {"state": "error", "message": message})
+            with self.lock:
+                self.updating = False
+
+        try:
+            up = _load_updater()
+            if up.is_dev_checkout():
+                fail("This folder is a git checkout - update it with: git pull")
+                return
+            info = self.update_release or up.fetch_release_info()
+            if not up.is_newer(info["tag"], up.current_version()):
+                self.send("update-result", {"state": "latest", "version": up.current_version()})
+                with self.lock:
+                    self.updating = False
+                return
+            last = {"pct": -1}
+
+            def progress(done, total):
+                pct = int(done * 100 / total) if total else -1
+                if pct != last["pct"]:
+                    last["pct"] = pct
+                    self.send("update-progress", {"done": done, "total": total, "percent": pct})
+
+            # Вікно, запущене з Electron (START_UI), відкриваємо тим самим лаунчером
+            relaunch = "START_UI" if "--electron-mode" in sys.argv else "START"
+            script = up.prepare_update(info, progress=progress, wait_pid=os.getpid(),
+                                       relaunch=relaunch)
+        except Exception as e:
+            fail(f"Update failed: {e}")
+            return
+        log(f"Update v{info['tag']} downloaded - closing to install it.")
+        self.send("update-result", {"state": "ready", "version": info["tag"]})
+        up.launch_apply(script)
+        # Скрипт чекає, поки цей процес завершиться, тоді копіює файли й запускає знову
+        time.sleep(1.5)
+        self.send("close-window", {})
+        time.sleep(1.0)
+        os._exit(0)
+
+    # ---------------- програма тунелю на телефоні ----------------
+
+    def _latest_release(self):
+        """Реліз з кешу (той самий запит, що й для оновлення ПК) або свіжий."""
+        info = _UPDATE_CACHE["info"]
+        if not info or time.time() - _UPDATE_CACHE["time"] > UPDATE_CACHE_SEC:
+            info = _load_updater().fetch_release_info()
+            _UPDATE_CACHE.update(time=time.time(), info=info)
+        return info
+
+    def _check_phone_apps(self):
+        """Після скану: телефони, підключені по ADB, зі старою програмою тунелю.
+        Нових підключень не робить; телефони без програми пропускає (вона необов'язкова)."""
+        from .remote import installed_app_version
+        try:
+            serials = [s for s, st, _t in adb_devices() if st == "device"]
+            if not serials:
+                return
+            info = self._latest_release()
+            if not info.get("apk_url"):
+                return
+            up = _load_updater()
+        except Exception:
+            return
+        names = {d["ip"]: d.get("name", "") for d in list_recent()}
+        with self.lock:
+            names.update({d["ip"]: d.get("name", "") for d in self.seen.values() if d.get("name")})
+        for serial in serials:
+            ver = installed_app_version(serial)
+            if ver and up.is_newer(info["tag"], ver):
+                ip = serial.split(":")[0]
+                self.send("phone-app-info", {"ip": ip, "name": names.get(ip, "") or serial,
+                                             "installed": ver, "latest": info["tag"],
+                                             "size": info.get("apk_size", 0)})
+
+    def update_phone_app(self, ip):
+        from .remote import installed_app_version, update_phone_app
+
+        def result(state, message="", **extra):
+            self.send("phone-app-result", {"ip": ip, "state": state, "message": message, **extra})
+
+        serial = self._serial_for(ip)
+        if not serial:
+            result("error", f"{ip} is not reachable over ADB. Connect to the phone first.")
+            return
+        try:
+            info = self._latest_release()
+        except Exception as e:
+            result("error", f"Cannot reach GitHub: {e}")
+            return
+        if not info.get("apk_url"):
+            result("error", "The latest release has no phone app file.")
+            return
+        last = {"pct": -2}
+
+        def progress(done, total):
+            pct = int(done * 100 / total) if total else -1
+            if pct != last["pct"]:
+                last["pct"] = pct
+                self.send("phone-app-progress", {"ip": ip, "percent": pct})
+
+        self.status(f"Updating the tunnel app on {ip}...")
+        state, message = update_phone_app(serial, info["apk_url"], progress=progress)
+        if state == "ok":
+            ver = installed_app_version(serial) or info["tag"]
+            self.status(f"Tunnel app on {ip} updated to v{ver}")
+            result("ok", version=ver)
+        else:
+            result(state, message)
 
     def _spawn(self, fn, ip, *args):
         with self.lock:
@@ -498,6 +668,7 @@ def electron_gui_mode(adb_port=DEFAULT_ADB_PORT, mdns_timeout=2.5, scan_timeout=
                         scan_timeout=scan_timeout, scan_ports=scan_ports, on_connected=launch)
     session.send_history()
     session.start_scan()
+    session.check_update()
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -665,6 +836,7 @@ def gui_pick_and_connect(adb_port=DEFAULT_ADB_PORT, mdns_timeout=2.5, scan_timeo
                         scan_timeout=scan_timeout, scan_ports=scan_ports, on_done=on_done)
     session.send_history()
     session.start_scan()
+    session.check_update()
 
     def read_window_output():
         for line in proc.stdout:

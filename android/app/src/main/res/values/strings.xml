@@ -38,4 +38,19 @@
     <string name="copy">Copy</string>
     <string name="copied">Copied</string>
     <string name="how_to_title">How to use</string>
+    <!-- Оновлення програми -->
+    <string name="update_title">Update</string>
+    <string name="update_available">Version %1$s is available (you have %2$s)</string>
+    <string name="update_note">The tunnel stops for a moment while the app updates.</string>
+    <string name="update_btn">Update</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_downloading_nopct">Downloading…</string>
+    <string name="update_installing">Installing…</string>
+    <string name="update_allow">Allow \"Install unknown apps\" for this app, then come back.</string>
+    <string name="update_bad_signature">This update is signed with a different key. Uninstall the app once and install the new version (you will need to pair again).</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_latest">You have the latest version</string>
+    <string name="update_error">Could not check for updates</string>
+    <string name="version_label">Version %1$s</string>
 </resources>

@@ -744,6 +744,197 @@
     }
   }
 
+  // ---------- Оновлення з GitHub Releases ----------
+  // Бекенд при старті лише перевіряє версію; качає — тільки після «Оновити».
+  const upd = { info: null, busy: false, dismissed: false };
+  const $ = (id) => document.getElementById(id);
+
+  function setUpdateChip(text, title, highlight) {
+    const chip = $('update-chip');
+    if (!chip) return;
+    $('update-chip-text').textContent = text;
+    chip.title = title;
+    chip.classList.remove('hidden');
+    chip.classList.add('flex');
+    chip.classList.toggle('text-primary', !!highlight);
+    chip.classList.toggle('border-primary/40', !!highlight);
+    chip.classList.toggle('text-on-surface-variant', !highlight);
+    $('update-chip-icon').textContent = highlight ? 'system_update_alt' : 'update';
+  }
+
+  function showUpdateBanner(show) {
+    const b = $('update-banner');
+    if (!b) return;
+    b.classList.toggle('hidden', !show);
+    b.classList.toggle('flex', show);
+  }
+
+  function fmtMb(bytes) {
+    return bytes ? `${(bytes / 1048576).toFixed(1)} МБ` : '';
+  }
+
+  function renderUpdate() {
+    const i = upd.info;
+    if (!i) return;
+    const cur = i.current ? `v${i.current}` : 'v?';
+    $('update-chip-icon')?.classList.remove('animate-spin');
+    if (i.state === 'available') {
+      setUpdateChip(`${cur} → v${i.latest}`, `Доступна версія v${i.latest} — натисніть, щоб оновити`, true);
+      $('update-title').textContent = `Доступна нова версія v${i.latest}`;
+      $('update-text').textContent = i.dev
+        ? `Зараз ${cur}. Це робоча копія git — оновіть її командою git pull.`
+        : `Зараз ${cur}. Програма скачає оновлення${i.size ? ' (' + fmtMb(i.size) + ')' : ''}, закриється і відкриється вже новою версією.`;
+      $('update-install-btn').classList.toggle('hidden', !!i.dev);
+      $('update-notes-btn').classList.toggle('hidden', !i.page);
+      if (!upd.dismissed || i.manual) showUpdateBanner(true);
+    } else if (i.state === 'latest') {
+      setUpdateChip(cur, `Остання версія (${cur}). Натисніть, щоб перевірити ще раз`, false);
+      showUpdateBanner(false);
+      if (i.manual) showToast(`У вас остання версія (${cur})`);
+    } else {
+      setUpdateChip(cur, 'Не вдалося перевірити оновлення. Натисніть, щоб спробувати ще раз', false);
+      if (i.manual) showToast('Не вдалося перевірити оновлення: немає зв’язку з GitHub', true);
+    }
+  }
+
+  function setUpdateBusy(busy, label) {
+    upd.busy = busy;
+    const btn = $('update-install-btn');
+    if (btn) btn.disabled = busy;
+    btn?.classList.toggle('opacity-60', busy);
+    $('update-install-text').textContent = label || 'Оновити';
+    $('update-progress')?.classList.toggle('hidden', !busy);
+  }
+
+  $('update-chip')?.addEventListener('click', () => {
+    if (upd.busy) return;
+    if (upd.info && upd.info.state === 'available') {
+      upd.dismissed = false;
+      showUpdateBanner(true);
+      return;
+    }
+    $('update-chip-icon').textContent = 'sync';
+    $('update-chip-icon').classList.add('animate-spin');
+    if (api && api.checkUpdate) api.checkUpdate();
+  });
+
+  $('update-close')?.addEventListener('click', () => {
+    if (upd.busy) return;
+    upd.dismissed = true;
+    showUpdateBanner(false);
+  });
+
+  $('update-notes-btn')?.addEventListener('click', () => {
+    if (upd.info && upd.info.page && api && api.openReleasePage) api.openReleasePage(upd.info.page);
+  });
+
+  $('update-install-btn')?.addEventListener('click', () => {
+    if (upd.busy || !api || !api.installUpdate) return;
+    setUpdateBusy(true, 'Завантаження…');
+    $('update-progress-bar').style.width = '0%';
+    api.installUpdate();
+  });
+
+  if (api && api.onUpdateInfo) {
+    api.onUpdateInfo((info) => {
+      upd.info = info || null;
+      renderUpdate();
+    });
+    api.onUpdateProgress((p) => {
+      const bar = $('update-progress-bar');
+      if (p && p.percent >= 0) {
+        if (bar) bar.style.width = `${p.percent}%`;
+        $('update-install-text').textContent = `Завантаження ${p.percent}%`;
+      } else if (p) {
+        $('update-install-text').textContent = `Завантаження ${fmtMb(p.done)}`;
+      }
+    });
+    api.onUpdateResult((r) => {
+      if (!r) return;
+      if (r.state === 'ready') {
+        $('update-progress-bar').style.width = '100%';
+        $('update-install-text').textContent = 'Перезапуск…';
+        $('update-text').textContent = `Версію v${r.version} завантажено. Програма закриється і відкриється знову.`;
+        setTimeout(() => { if (api) api.closeWindow(); }, 1200);
+      } else if (r.state === 'latest') {
+        setUpdateBusy(false);
+        showUpdateBanner(false);
+        showToast(`У вас остання версія (v${r.version})`);
+      } else {
+        setUpdateBusy(false);
+        showError('Оновлення не вдалося', r.message || '');
+      }
+    });
+  }
+
+  // ---------- Програма тунелю на телефоні (оновлення через ADB) ----------
+  const phoneApps = {};  // ip -> {name, installed, latest, busy, text}
+
+  function renderPhoneApps() {
+    const box = $('phone-app-section');
+    if (!box) return;
+    const ips = Object.keys(phoneApps);
+    box.classList.toggle('hidden', !ips.length);
+    box.classList.toggle('flex', !!ips.length);
+    box.innerHTML = ips.map((ip) => {
+      const a = phoneApps[ip];
+      return `
+        <div class="rounded-xl border border-primary/30 bg-primary-container/20 px-space-md py-space-sm flex items-center gap-space-sm">
+          <span class="material-symbols-outlined text-primary text-[18px] shrink-0">system_update_alt</span>
+          <div class="flex-1 min-w-0">
+            <div class="text-label-md text-on-surface truncate">Програма на телефоні ${escapeHtml(a.name)}: v${escapeHtml(a.installed)} → v${escapeHtml(a.latest)}</div>
+            <div class="text-body-sm text-on-surface-variant break-words select-text">${escapeHtml(a.text || 'Оновлення поставиться через ADB, на телефоні нічого натискати не треба.')}</div>
+          </div>
+          <button type="button" data-ip="${escapeHtml(ip)}" ${a.busy ? 'disabled' : ''}
+                  class="phone-app-btn px-space-sm py-1 rounded-lg bg-primary-container text-on-primary-container text-label-md hover:bg-primary hover:text-on-primary transition-colors duration-150 flex items-center gap-1 shrink-0 ${a.busy ? 'opacity-60' : ''}">
+            <span class="material-symbols-outlined text-[14px]">download</span>
+            <span>${escapeHtml(a.button || 'Оновити')}</span>
+          </button>
+        </div>`;
+    }).join('');
+    box.querySelectorAll('.phone-app-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ip = btn.dataset.ip;
+        const a = phoneApps[ip];
+        if (!a || a.busy || !api || !api.updatePhoneApp) return;
+        Object.assign(a, { busy: true, button: 'Завантаження…', text: '' });
+        renderPhoneApps();
+        api.updatePhoneApp(ip);
+      });
+    });
+  }
+
+  if (api && api.onPhoneAppInfo) {
+    api.onPhoneAppInfo((i) => {
+      if (!i || !i.ip || (phoneApps[i.ip] && phoneApps[i.ip].busy)) return;
+      phoneApps[i.ip] = { name: i.name || i.ip, installed: i.installed, latest: i.latest };
+      renderPhoneApps();
+    });
+    api.onPhoneAppProgress((p) => {
+      const a = p && phoneApps[p.ip];
+      if (!a) return;
+      a.button = p.percent >= 100 ? 'Встановлення…' : p.percent >= 0 ? `Завантаження ${p.percent}%` : 'Завантаження…';
+      renderPhoneApps();
+    });
+    api.onPhoneAppResult((r) => {
+      const a = r && phoneApps[r.ip];
+      if (!a) return;
+      if (r.state === 'ok') {
+        delete phoneApps[r.ip];
+        showToast(`Програму на телефоні оновлено до v${r.version}`);
+      } else {
+        const texts = {
+          signature: 'На телефоні стара збірка з іншим підписом. Видаліть програму на телефоні один раз і натисніть «Оновити» ще раз (спарювання для віддаленого режиму доведеться повторити).',
+          downgrade: 'На телефоні вже новіша версія програми.',
+          denied: 'Телефон не дозволив встановлення. Увімкніть «Встановлення через USB» у параметрах розробника (Xiaomi/Oppo) і спробуйте ще раз.',
+        };
+        Object.assign(a, { busy: false, button: 'Ще раз', text: texts[r.state] || r.message || 'Не вдалося оновити.' });
+        if (r.state === 'downgrade') delete phoneApps[r.ip];
+      }
+      renderPhoneApps();
+    });
+  }
+
   // Кнопка "Показати/Сховати непідписані"
   document.getElementById('toggle-unsigned')?.addEventListener('change', (e) => {
     showUnsigned = e.currentTarget.checked;

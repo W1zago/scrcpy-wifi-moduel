@@ -80,6 +80,24 @@
       show($('battery-btn'), !!s.showBattery);
     },
 
+    // Оновлення програми: стан і тексти — з MainActivity.sendUpdate()
+    update(u) {
+      $('version-text').textContent = u.version || '';
+      $('version-btn').title = u.checkText || '';
+      $('update-title').textContent = u.title || '';
+      $('update-text').textContent = u.error || u.text || '';
+      $('update-text').className = 'text-body-sm ' + (u.error ? 'text-error' : 'text-on-surface');
+      $('update-note').textContent = u.note || '';
+      show($('update-card'), !!(u.available || u.error));
+      const btn = $('update-btn');
+      btn.disabled = !!u.busy;
+      btn.classList.toggle('opacity-60', !!u.busy);
+      show(btn, !!u.available);
+      $('update-btn-text').textContent = u.busy ? (u.busyText || '') : (u.button || '');
+      show($('update-progress'), !!u.busy, 'block');
+      $('update-progress-bar').style.width = `${Math.max(0, u.percent ?? 0)}%`;
+    },
+
     pairSaved() {
       $('pair-input').value = '';
       setPairStep(1);
@@ -89,6 +107,8 @@
 
   $('tunnel-toggle-btn').addEventListener('click', () => bridge && bridge.toggle());
   $('battery-btn').addEventListener('click', () => bridge && bridge.openBatterySettings());
+  $('update-btn').addEventListener('click', () => bridge && bridge.installUpdate());
+  $('version-btn').addEventListener('click', () => bridge && bridge.checkUpdate());
 
   $('copy-btn').addEventListener('click', () => {
     const text = $('pc-address').textContent.trim();

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 const net = require('net');
 const PythonBridge = require('./python-bridge');
@@ -173,6 +173,12 @@ function setupBackendCommunication() {
       'unlock-result',
       'calibrate-result',
       'grid-test-result',
+      'update-info',
+      'update-progress',
+      'update-result',
+      'phone-app-info',
+      'phone-app-progress',
+      'phone-app-result',
       'error'
     ];
 
@@ -248,6 +254,25 @@ ipcMain.handle('forget-pin', async (event, { ip }) => {
 
 ipcMain.handle('request-history', async () => {
   sendToPython({ type: 'history' });
+});
+
+ipcMain.handle('check-update', async () => {
+  sendToPython({ type: 'update-check' });
+});
+
+ipcMain.handle('install-update', async () => {
+  sendToPython({ type: 'update-install' });
+});
+
+ipcMain.handle('update-phone-app', async (event, { ip }) => {
+  sendToPython({ type: 'phone-app-update', ip });
+});
+
+// Сторінка релізу відкривається в браузері — тільки github.com
+ipcMain.handle('open-release-page', async (event, { url }) => {
+  if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) {
+    await shell.openExternal(url);
+  }
 });
 
 // Window controls

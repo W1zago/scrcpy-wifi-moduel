@@ -37,6 +37,18 @@ class MainActivity : Activity() {
 
     private val statusListener: (StatusBus.Status) -> Unit = { s -> runOnUiThread { render(s) } }
 
+    // Оновлення з GitHub Releases (AppUpdater.kt)
+    private var release: AppUpdater.Release? = null
+    private var updateChecked = false
+    private var updateBusy = false
+    private var installAfterPermission = false
+    private val updateFailListener: (String) -> Unit = { text ->
+        runOnUiThread {
+            updateBusy = false
+            sendUpdate(error = text)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
@@ -53,10 +65,16 @@ class MainActivity : Activity() {
         StatusBus.add(statusListener)
         render(StatusBus.current)
         checkAdbd()
+        UpdateBus.listener = updateFailListener
+        if (installAfterPermission && canInstall()) {
+            installAfterPermission = false
+            startUpdate()
+        }
     }
 
     override fun onPause() {
         StatusBus.remove(statusListener)
+        UpdateBus.listener = null
         super.onPause()
     }
 
@@ -172,6 +190,82 @@ class MainActivity : Activity() {
         js("App.i18n($texts)")
     }
 
+    // ---------- оновлення програми ----------
+
+    private fun canInstall(): Boolean =
+        Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+    /** Один запит до GitHub API; manual — користувач сам натиснув «Перевірити». */
+    private fun checkUpdate(manual: Boolean) {
+        Thread {
+            val rel = try {
+                AppUpdater.fetchLatest()
+            } catch (_: Exception) {
+                if (manual) runOnUiThread { sendUpdate(error = getString(R.string.update_error)) }
+                return@Thread
+            }
+            runOnUiThread {
+                release = rel
+                updateChecked = true
+                sendUpdate()
+                val cur = AppUpdater.currentVersion(this)
+                if (manual && (rel == null || !AppUpdater.isNewer(rel.version, cur))) {
+                    Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun startUpdate() {
+        val rel = release ?: return
+        if (updateBusy) return
+        if (!canInstall()) {
+            installAfterPermission = true
+            Toast.makeText(this, R.string.update_allow, Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updateBusy = true
+        sendUpdate(busyText = getString(R.string.update_downloading_nopct))
+        Thread {
+            try {
+                val apk = AppUpdater.download(this, rel) { pct ->
+                    runOnUiThread {
+                        sendUpdate(busyText = if (pct >= 0) getString(R.string.update_downloading, pct)
+                                              else getString(R.string.update_downloading_nopct), percent = pct)
+                    }
+                }
+                runOnUiThread { sendUpdate(busyText = getString(R.string.update_installing), percent = 100) }
+                AppUpdater.install(this, apk)
+            } catch (e: Exception) {
+                runOnUiThread {
+                    updateBusy = false
+                    sendUpdate(error = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName))
+                }
+            }
+        }.start()
+    }
+
+    /** Стан оновлення для сторінки: показувати картку чи ні, тексти вже перекладені. */
+    private fun sendUpdate(busyText: String = "", percent: Int = -1, error: String = "") {
+        val cur = AppUpdater.currentVersion(this)
+        val rel = release
+        val available = rel != null && AppUpdater.isNewer(rel.version, cur)
+        val o = JSONObject()
+            .put("version", getString(R.string.version_label, cur))
+            .put("checkText", getString(R.string.update_check))
+            .put("available", available)
+            .put("title", getString(R.string.update_title))
+            .put("text", if (available) getString(R.string.update_available, rel!!.version, cur) else "")
+            .put("note", getString(R.string.update_note))
+            .put("button", getString(R.string.update_btn))
+            .put("busy", updateBusy)
+            .put("busyText", busyText)
+            .put("percent", percent)
+            .put("error", error)
+        js("App.update($o)")
+    }
+
     private fun js(code: String) {
         if (pageReady) web.evaluateJavascript("window.App && $code", null)
     }
@@ -209,7 +303,15 @@ class MainActivity : Activity() {
             pageReady = true
             sendTexts()
             render(StatusBus.current)
+            sendUpdate()
+            if (!updateChecked) checkUpdate(manual = false)
         }
+
+        @JavascriptInterface
+        fun checkUpdate() = runOnUiThread { this@MainActivity.checkUpdate(manual = true) }
+
+        @JavascriptInterface
+        fun installUpdate() = runOnUiThread { startUpdate() }
 
         @JavascriptInterface
         fun toggle() = runOnUiThread { onToggle() }

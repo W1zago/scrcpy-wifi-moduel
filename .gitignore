@@ -27,5 +27,9 @@ android/app/build/
 android/local.properties
 android/.idea/
 android/.kotlin/
+# ключ підпису програми телефона — НІКОЛИ не комітити
+android/keystore.properties
+*.jks
+*.keystore
 # лог прихованого запуску (START_HIDDEN.vbs)
 logs/

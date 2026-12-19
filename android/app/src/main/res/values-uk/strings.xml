@@ -37,4 +37,19 @@
     <string name="copy">Копіювати</string>
     <string name="copied">Скопійовано</string>
     <string name="how_to_title">Як користуватись</string>
+    <!-- Оновлення програми -->
+    <string name="update_title">Оновлення</string>
+    <string name="update_available">Доступна версія %1$s (у вас %2$s)</string>
+    <string name="update_note">Під час оновлення тунель ненадовго зупиниться.</string>
+    <string name="update_btn">Оновити</string>
+    <string name="update_downloading">Завантаження… %1$d%%</string>
+    <string name="update_downloading_nopct">Завантаження…</string>
+    <string name="update_installing">Встановлення…</string>
+    <string name="update_allow">Дозвольте цій програмі «Встановлення невідомих програм» і поверніться сюди.</string>
+    <string name="update_bad_signature">Це оновлення підписане іншим ключем. Один раз видаліть програму і встановіть нову версію (спарювання доведеться повторити).</string>
+    <string name="update_failed">Оновлення не вдалося: %1$s</string>
+    <string name="update_check">Перевірити оновлення</string>
+    <string name="update_latest">У вас остання версія</string>
+    <string name="update_error">Не вдалося перевірити оновлення</string>
+    <string name="version_label">Версія %1$s</string>
 </resources>

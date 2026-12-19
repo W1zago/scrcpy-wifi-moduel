@@ -34,17 +34,40 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Fixed signing key (secrets made by scripts/setup_android_signing.ps1).
+      # Without it every build gets a new random debug key and Android refuses
+      # to install the update over the app already on the phone.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SCRCPY_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set - APK is signed with a throwaway debug key and cannot update an installed app."
+          fi
+
       # The runner image already has the Android SDK (ANDROID_HOME) with accepted licenses.
+      # versionName / versionCode come from the VERSION file (must match the tag).
       - name: Build APK + unit tests
         working-directory: android
+        env:
+          SCRCPY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SCRCPY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SCRCPY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$(tr -d ' \r\n' < ../VERSION)" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION file ($(cat ../VERSION))"; exit 1
+          fi
           chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --console=plain
+          ./gradlew assembleRelease testDebugUnitTest --console=plain
 
       - name: Collect APK
         run: |
           mkdir -p apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk/scrcpy-wifi-tunnel.apk
+          cp android/app/build/outputs/apk/release/app-release.apk apk/scrcpy-wifi-tunnel.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

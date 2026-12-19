@@ -21,6 +21,11 @@
         <span class="material-symbols-outlined text-primary text-[18px]">usb</span>
         <span class="text-title-md font-bold tracking-tight text-on-surface">Virtual USB Cable</span>
         <span class="px-space-sm py-[2px] rounded-full bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface-variant">scrcpy-wifi-module</span>
+        <!-- Версія: клік — перевірити оновлення; підсвічується, коли є новіша -->
+        <button id="update-chip" type="button" title="Перевірити оновлення" class="hidden items-center gap-1 px-space-sm py-[2px] rounded-full bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150">
+          <span id="update-chip-icon" class="material-symbols-outlined text-[13px]">update</span>
+          <span id="update-chip-text">v—</span>
+        </button>
       </div>
       <div class="flex items-center gap-space-xs">
         <button id="btn-minimize" type="button" aria-label="Згорнути" title="Згорнути" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150">
@@ -66,6 +71,33 @@
           <span class="material-symbols-outlined text-[16px]">close</span>
         </button>
       </div>
+
+      <!-- Нова версія на GitHub: встановлюється лише після натискання -->
+      <div id="update-banner" class="hidden rounded-xl border border-primary/30 bg-primary-container/20 px-space-md py-space-sm flex-col gap-space-xs">
+        <div class="flex items-start gap-space-sm">
+          <span class="material-symbols-outlined text-primary text-[18px] shrink-0">system_update_alt</span>
+          <div class="flex-1 min-w-0">
+            <div id="update-title" class="text-label-md text-on-surface">Доступна нова версія</div>
+            <div id="update-text" class="text-body-sm text-on-surface-variant mt-0.5 break-words select-text"></div>
+          </div>
+          <div class="flex items-center gap-space-xs shrink-0">
+            <button id="update-notes-btn" type="button" title="Відкрити сторінку релізу на GitHub" class="px-space-sm py-1 rounded-lg text-label-md text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150">Що нового</button>
+            <button id="update-install-btn" type="button" class="px-space-sm py-1 rounded-lg bg-primary-container text-on-primary-container text-label-md hover:bg-primary hover:text-on-primary transition-colors duration-150 flex items-center gap-1">
+              <span class="material-symbols-outlined text-[14px]">download</span>
+              <span id="update-install-text">Оновити</span>
+            </button>
+            <button id="update-close" type="button" title="Сховати" class="text-on-surface-variant hover:text-on-surface">
+              <span class="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+        </div>
+        <div id="update-progress" class="hidden w-full h-[3px] bg-surface-container-highest rounded-full overflow-hidden">
+          <div id="update-progress-bar" class="h-full w-0 bg-primary rounded-full transition-all duration-200"></div>
+        </div>
+      </div>
+
+      <!-- Програма тунелю на телефоні застаріла: оновлення через ADB одним кліком -->
+      <section id="phone-app-section" class="hidden flex-col gap-space-xs"></section>
 
       <!-- Недавні пристрої: підключення в один клік -->
       <section id="recent-section" class="hidden flex-col gap-space-xs">

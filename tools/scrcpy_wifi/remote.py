@@ -13,7 +13,9 @@
 """
 import json
 import os
+import re
 import shutil
+import subprocess
 import threading
 import time
 import urllib.request
@@ -108,6 +110,73 @@ def download_apk():
         os.replace(tmp, dest)
         return dest
     return None
+
+
+def _adb_quiet(serial, *args, timeout=20):
+    """adb без логу кожного рядка (dumpsys дуже балакучий). -> (rc, output)."""
+    try:
+        r = subprocess.run(["adb", "-s", serial] + list(args), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def installed_app_version(serial):
+    """versionName програми тунелю на телефоні; "" якщо її не встановлено."""
+    rc, out = _adb_quiet(serial, "shell", "dumpsys", "package", APP_PACKAGE, timeout=15)
+    m = re.search(r"versionName=(\S+)", out or "")
+    return m.group(1) if rc == 0 and m else ""
+
+
+def explain_install_failure(out):
+    """Текст adb install -> (state, message) для людини."""
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out.lower():
+        return ("signature", "The app on the phone is signed with a different key (an old build). "
+                             "Uninstall it on the phone once and press Update again - "
+                             "pairing for remote mode will have to be done again.")
+    if "INSTALL_FAILED_VERSION_DOWNGRADE" in out:
+        return ("downgrade", "The phone already has a newer version of the app.")
+    if "INSTALL_FAILED_USER_RESTRICTED" in out or "INSTALL_FAILED_ABORTED" in out:
+        return ("denied", "The phone refused the install. Allow 'Install via USB' in "
+                          "Developer options (Xiaomi/Oppo) and try again.")
+    tail = [line for line in out.strip().splitlines() if line.strip()]
+    return ("error", tail[-1] if tail else "adb install failed")
+
+
+def update_phone_app(serial, apk_url, progress=None):
+    """Скачати APK з релізу і поставити поверх (adb install -r). -> (state, message).
+
+    state: ok / signature / downgrade / denied / error. APK лишається в кеші,
+    тож remote-pair потім поставить ту саму, свіжу версію.
+    """
+    dest = TUNNEL_DIR / APK_ASSET
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+    try:
+        req = urllib.request.Request(apk_url, headers={"User-Agent": "scrcpy-wifi"})
+        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        return "error", f"Download failed: {e}"
+    if not _looks_like_apk(tmp):
+        tmp.unlink(missing_ok=True)
+        return "error", "The downloaded file is not an APK."
+    os.replace(tmp, dest)
+    rc, out = _adb_quiet(serial, "install", "-r", str(dest), timeout=180)
+    if rc == 0 and "Success" in out:
+        return "ok", ""
+    return explain_install_failure(out)
 
 
 def obtain_apk(auto_yes=False):

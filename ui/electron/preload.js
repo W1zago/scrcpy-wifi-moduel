@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   testGrid: (ip) => ipcRenderer.invoke('test-grid', { ip }),
   forgetGrid: (ip) => ipcRenderer.invoke('forget-grid', { ip }),
   requestHistory: () => ipcRenderer.invoke('request-history'),
+  checkUpdate: () => ipcRenderer.invoke('check-update'),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
+  openReleasePage: (url) => ipcRenderer.invoke('open-release-page', { url }),
+  updatePhoneApp: (ip) => ipcRenderer.invoke('update-phone-app', { ip }),
 
   // Події від Python до UI
   onDeviceFound: (callback) => ipcRenderer.on('device-found', (_, device) => callback(device)),
@@ -26,6 +30,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onUnlockResult: (callback) => ipcRenderer.on('unlock-result', (_, result) => callback(result)),
   onCalibrateResult: (callback) => ipcRenderer.on('calibrate-result', (_, result) => callback(result)),
   onGridTestResult: (callback) => ipcRenderer.on('grid-test-result', (_, result) => callback(result)),
+  onUpdateInfo: (callback) => ipcRenderer.on('update-info', (_, info) => callback(info)),
+  onUpdateProgress: (callback) => ipcRenderer.on('update-progress', (_, p) => callback(p)),
+  onUpdateResult: (callback) => ipcRenderer.on('update-result', (_, result) => callback(result)),
+  onPhoneAppInfo: (callback) => ipcRenderer.on('phone-app-info', (_, info) => callback(info)),
+  onPhoneAppProgress: (callback) => ipcRenderer.on('phone-app-progress', (_, p) => callback(p)),
+  onPhoneAppResult: (callback) => ipcRenderer.on('phone-app-result', (_, result) => callback(result)),
 
   // Window controls
   minimizeWindow: () => ipcRenderer.send('minimize-window'),
