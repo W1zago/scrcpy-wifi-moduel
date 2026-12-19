@@ -9,17 +9,18 @@
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="tailwind.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="motion.css">
 </head>
 <body class="dot-grid-canvas w-screen h-screen overflow-hidden m-0 p-0 text-on-background font-sans text-body-md antialiased select-none selection:bg-primary-container selection:text-on-primary-container">
 
   <!-- Frameless Electron Window (700 x 600) -->
-  <div class="relative w-full h-full bg-surface border border-outline-variant flex flex-col overflow-hidden">
+  <div id="app-shell" class="relative w-full h-full bg-surface border border-outline-variant flex flex-col overflow-hidden">
 
     <!-- Titlebar (Draggable Chrome) -->
     <header class="titlebar-drag bg-surface-container border-b border-outline-variant flex justify-between items-center w-full px-space-md py-space-sm shrink-0">
       <div class="flex items-center gap-space-sm min-w-0">
         <span class="material-symbols-outlined text-primary text-[18px]">usb</span>
-        <span class="text-title-md font-bold tracking-tight text-on-surface">Virtual USB Cable</span>
+        <span id="app-title" class="text-title-md font-bold tracking-tight text-on-surface">Virtual USB Cable</span>
         <span class="px-space-sm py-[2px] rounded-full bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface-variant">scrcpy-wifi-module</span>
         <!-- Версія: клік — перевірити оновлення; підсвічується, коли є новіша -->
         <button id="update-chip" type="button" title="Перевірити оновлення" class="hidden items-center gap-1 px-space-sm py-[2px] rounded-full bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-150">
@@ -112,16 +113,21 @@
         <div class="flex items-center justify-between gap-space-sm px-1">
           <h2 id="device-count-label" class="text-label-md text-on-surface-variant">Знайдені пристрої</h2>
           <div class="flex items-center gap-space-md">
-            <!-- Якість потоку -->
-            <label class="flex items-center gap-space-xs bg-surface-container border border-outline-variant rounded-lg pl-space-sm py-[3px]" title="Якість відео scrcpy. Авто — за пінгом до телефону.">
-              <span class="material-symbols-outlined text-[14px] text-on-surface-variant">tune</span>
-              <select id="quality-select" aria-label="Якість потоку" class="bg-transparent border-none py-0 pl-0 pr-7 text-label-md text-on-surface focus:ring-0 cursor-pointer">
-                <option class="bg-surface-container text-on-surface" value="auto">Якість: авто</option>
-                <option class="bg-surface-container text-on-surface" value="high">Висока</option>
-                <option class="bg-surface-container text-on-surface" value="medium">Баланс</option>
-                <option class="bg-surface-container text-on-surface" value="low">Швидкість</option>
+            <!-- Якість потоку: свій випадний список у стилі програми; <select> лишається сховищем значення -->
+            <div id="quality-dd" class="dd" title="Якість відео scrcpy. Авто — за пінгом до телефону.">
+              <button id="quality-btn" type="button" aria-haspopup="listbox" aria-expanded="false" class="flex items-center gap-space-xs bg-surface-container border border-outline-variant rounded-lg pl-space-sm pr-1 py-[3px] text-label-md text-on-surface hover:bg-surface-container-high transition-colors duration-150">
+                <span class="material-symbols-outlined text-[14px] text-on-surface-variant">tune</span>
+                <span id="quality-label">Якість: авто</span>
+                <span class="dd-caret material-symbols-outlined text-[16px] text-on-surface-variant">expand_more</span>
+              </button>
+              <div id="quality-menu" class="dd-menu" role="listbox" aria-label="Якість потоку"></div>
+              <select id="quality-select" aria-label="Якість потоку" class="hidden">
+                <option value="auto">Якість: авто</option>
+                <option value="high">Висока</option>
+                <option value="medium">Баланс</option>
+                <option value="low">Швидкість</option>
               </select>
-            </label>
+            </div>
             <!-- Показати непідписані (живі IP без даних ADB) -->
             <label id="toggle-unsigned-label" class="hidden items-center gap-space-xs cursor-pointer">
               <input id="toggle-unsigned" type="checkbox" class="rounded border-outline-variant bg-surface-container-lowest text-primary-container focus:ring-0 focus:ring-offset-0 w-3.5 h-3.5">
@@ -191,6 +197,7 @@
     </div>
   </div>
 
+  <script src="motion.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

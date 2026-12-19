@@ -5,6 +5,14 @@
   const bridge = window.AndroidBridge || null;
   const $ = (id) => document.getElementById(id);
   let t = {};
+  // Анімації (motion.js, порти з reactbits.dev); без нього екран працює як раніше
+  const M = window.Motion || null;
+  const setNum = (el, text) => (M ? M.countText(el, text) : (el.textContent = text));
+  if (M) {
+    M.clickSpark('#copy-btn, #save-pair-btn');
+    M.blurText($('app-title'));
+    M.staggerCards();
+  }
 
   const PILL = {
     CONNECTED: { box: 'bg-primary-container/15 border-primary/30 text-primary', dot: 'bg-primary' },
@@ -67,9 +75,9 @@
       $('tunnel-toggle-text').textContent = s.toggleText || '';
 
       show($('traffic-card'), !!s.showTraffic);
-      $('traffic-active').textContent = String(s.active ?? 0);
-      $('traffic-up').textContent = s.up || '0 B';
-      $('traffic-down').textContent = s.down || '0 B';
+      setNum($('traffic-active'), String(s.active ?? 0));
+      setNum($('traffic-up'), s.up || '0 B');
+      setNum($('traffic-down'), s.down || '0 B');
 
       const adb = ADB[s.adbState] || ADB.checking;
       $('adb-dot').className = `w-2.5 h-2.5 rounded-full shrink-0 ${adb.dot}`;

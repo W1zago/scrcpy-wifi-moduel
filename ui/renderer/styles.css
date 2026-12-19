@@ -31,6 +31,12 @@ button:disabled {
 }
 
 /* Custom Scrollbar */
+/* Місце під смугу зарезервоване завжди (з обох боків — щоб відступи лишались симетричними):
+   коли список виростає і смуга з'являється, вміст не зсувається вліво */
+.custom-scrollbar {
+  scrollbar-gutter: stable both-edges;
+}
+
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
 }

@@ -6,10 +6,11 @@
   <title>Virtual USB Cable</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
   <!-- Та сама тема «Quiet Teal», що й у вікні на ПК.
-       tailwind.css і fonts/ копіюються з ui/ командою: cd ui && npm run build -->
+       tailwind.css, motion.css/js і fonts/ копіюються з ui/ командою: cd ui && npm run build -->
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="tailwind.css">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="motion.css">
 </head>
 <body class="dot-grid-canvas min-h-screen flex flex-col text-on-background font-sans text-body-md antialiased select-none">
 
@@ -20,7 +21,7 @@
         <span class="material-symbols-outlined text-[20px]">usb</span>
       </div>
       <div>
-        <h1 class="text-title-md text-on-surface leading-tight">Virtual USB Cable</h1>
+        <h1 id="app-title" class="text-title-md text-on-surface leading-tight">Virtual USB Cable</h1>
         <p class="text-label-sm text-on-surface-variant" data-i18n="subtitle">Android тунель</p>
       </div>
     </div>
@@ -163,6 +164,7 @@
     </div>
   </footer>
 
+  <script src="motion.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

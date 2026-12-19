@@ -1,0 +1,152 @@
+/* Анімації (motion.js) — спільні для ПК і телефона. Мінімалістично, як в AIBridge:
+   короткі переходи з кривою cubic-bezier(0.22, 1, 0.36, 1), без glow і розмиття карток. */
+:root {
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Click Spark: шар для іскор над усім, не ловить кліки */
+.spark-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Spotlight Card: ледь помітне світло і підсвічена рамка біля курсора */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight::before,
+.spotlight::after {
+  content: '';
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s var(--ease);
+}
+.spotlight::before {
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(320px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgb(141 211 203 / 0.05), transparent 70%);
+}
+.spotlight::after {
+  inset: -1px;
+  padding: 1px;
+  background: radial-gradient(200px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgb(141 211 203 / 0.28), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.spotlight.spot-on::before,
+.spotlight.spot-on::after {
+  opacity: 1;
+}
+
+/* Blur Text: заголовок один раз, коротко */
+.blur-word {
+  display: inline-block;
+  animation: blur-word 0.22s var(--ease) both;
+}
+@keyframes blur-word {
+  from { opacity: 0; filter: blur(6px); transform: translateY(-10px); }
+  to { opacity: 1; filter: none; transform: none; }
+}
+
+/* Appear: картки по черзі — зсув 10px і прозорість (перекриває card-in зі styles.css / app.css) */
+.card-in {
+  animation: appear 0.32s var(--ease) both !important;
+  animation-delay: calc(var(--i, 0) * 60ms) !important;
+}
+@keyframes appear {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Натискання кнопки: зсув на 1px вниз */
+button {
+  transition-property: color, background-color, border-color, opacity, transform !important;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease);
+}
+button:active:not(:disabled):not([class*="translate"]) {
+  transform: translateY(1px);
+}
+
+/* Випадний список у стилі програми (замість системного <select>) */
+.dd {
+  position: relative;
+}
+.dd-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 100%;
+  z-index: 40;
+  padding: 4px;
+  border-radius: 10px;
+  background: #1c2023;
+  border: 1px solid #3f4947;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+}
+.dd.open .dd-menu {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.dd-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  text-align: left;
+  color: #bec9c6;
+}
+.dd-item:hover,
+.dd-item:focus-visible {
+  outline: none;
+  background: #262a2e;
+  color: #e0e3e7;
+}
+.dd-item[aria-selected='true'] {
+  color: #8dd3cb;
+}
+.dd-item .dd-check {
+  font-size: 14px;
+  opacity: 0;
+}
+.dd-item[aria-selected='true'] .dd-check {
+  opacity: 1;
+}
+.dd-caret {
+  transition: transform 0.15s var(--ease);
+}
+.dd.open .dd-caret {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-in,
+  .blur-word {
+    animation: none !important;
+    filter: none !important;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+  .dd-menu,
+  .dd-caret {
+    transition: none;
+  }
+}

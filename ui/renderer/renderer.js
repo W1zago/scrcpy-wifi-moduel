@@ -5,6 +5,24 @@
     console.error('Electron API is not available.');
   }
 
+  // Анімації (motion.js, порти з reactbits.dev); без motion.js усе працює як раніше
+  const M = window.Motion || null;
+  if (M) {
+    M.clickSpark('.connect-btn, .recent-connect-btn, #manual-connect-btn');
+    M.spotlight('#device-list > div, #recent-list > div, #phone-app-section > div, #manual-section');
+    M.blurText(document.getElementById('app-title'));
+    M.staggerCards();
+  }
+  // Картки недавніх, що вже з'являлись: при перемальовуванні не анімуємо їх знову
+  const seenRecent = new Set();
+
+  // Плавно згорнути панель розблокування, потім закрити її і перемалювати список
+  function closePin(ip, after) {
+    const panel = document.querySelector(`#recent-list .pin-panel[data-ip="${CSS.escape(ip)}"]`);
+    const finish = () => { pinOpen.delete(ip); if (after) after(); renderRecent(); };
+    if (M && panel) M.collapse(panel, finish); else finish();
+  }
+
   // Стан застосунку
   let devices = [];
   let toastTimeout = null;
@@ -86,6 +104,50 @@
     const saved = localStorage.getItem('quality');
     if (qualitySelect && saved) qualitySelect.value = saved;
   } catch (e) { /* localStorage недоступний — не страшно */ }
+  // Випадний список якості: кнопка + меню замість системного вікна <select>
+  (function qualityDropdown() {
+    const dd = document.getElementById('quality-dd');
+    const btn = document.getElementById('quality-btn');
+    const menu = document.getElementById('quality-menu');
+    const label = document.getElementById('quality-label');
+    if (!dd || !btn || !menu || !qualitySelect) return;
+    const opts = Array.from(qualitySelect.options);
+    const labelOf = (o) => (/^Якість/.test(o.text) ? o.text : `Якість: ${o.text.toLowerCase()}`);
+    menu.innerHTML = opts.map((o) => `
+      <button type="button" role="option" class="dd-item text-label-md" data-value="${o.value}">
+        <span>${escapeHtml(o.text)}</span><span class="dd-check material-symbols-outlined">check</span>
+      </button>`).join('');
+    const items = Array.from(menu.querySelectorAll('.dd-item'));
+    const sync = () => {
+      const cur = qualitySelect.selectedOptions[0] || opts[0];
+      label.textContent = labelOf(cur);
+      items.forEach((it) => it.setAttribute('aria-selected', String(it.dataset.value === cur.value)));
+    };
+    const setOpen = (open) => {
+      dd.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) (items.find((it) => it.getAttribute('aria-selected') === 'true') || items[0]).focus();
+    };
+    btn.addEventListener('click', () => setOpen(!dd.classList.contains('open')));
+    items.forEach((it) => it.addEventListener('click', () => {
+      if (qualitySelect.value !== it.dataset.value) {
+        qualitySelect.value = it.dataset.value;
+        qualitySelect.dispatchEvent(new Event('change'));
+      }
+      sync();
+      setOpen(false);
+      btn.focus();
+    }));
+    menu.addEventListener('keydown', (e) => {
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); btn.focus(); }
+    });
+    document.addEventListener('pointerdown', (e) => { if (!dd.contains(e.target)) setOpen(false); });
+    window.addEventListener('blur', () => setOpen(false));
+    sync();
+  })();
   qualitySelect?.addEventListener('change', () => {
     try { localStorage.setItem('quality', qualitySelect.value); } catch (e) { /* ignore */ }
   });
@@ -148,6 +210,9 @@
     }
     section.classList.remove('hidden');
     section.classList.add('flex');
+    // Висоти відкритих панелей до перемальовування — щоб зміна була плавною, а не стрибком
+    const panelH = {};
+    list.querySelectorAll('.pin-panel').forEach((el) => { panelH[el.dataset.ip] = el.getBoundingClientRect().height; });
     list.innerHTML = recent.map((raw) => {
       const d = escapeDevice(raw);
       const open = pinOpen.has(raw.ip);
@@ -208,7 +273,7 @@
               <button class="forget-pin-btn shrink-0 px-space-sm py-0.5 rounded-md text-label-sm text-error hover:bg-error-container/20" data-ip="${d.ip}">Видалити збережене</button>
             </div>` : '';
       const pinRow = open ? `
-          <div class="flex flex-col gap-space-xs pt-space-sm border-t border-outline-variant">
+          <div class="pin-panel flex flex-col gap-space-xs pt-space-sm border-t border-outline-variant" data-ip="${d.ip}">
             <div class="flex items-center gap-1 flex-wrap">
               <span class="text-label-sm text-on-surface-variant mr-1">Спосіб:</span>
               ${tab('pin', 'PIN')}${tab('password', 'Пароль')}${tab('pattern', 'Графічний ключ')}${tab('swipe', 'Без пароля')}
@@ -216,8 +281,10 @@
             <span class="text-label-sm text-on-surface-variant">${escapeHtml(pinNote[raw.ip] || 'Як розблоковується телефон? Збережеться зашифрованим на цьому ПК.')}</span>
             ${savedLine}${body}
           </div>` : '';
+      const fresh = !seenRecent.has(raw.ip);
+      seenRecent.add(raw.ip);
       return `
-        <div class="card-in bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
+        <div class="${fresh ? 'card-in ' : ''}bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
         <div class="flex items-center justify-between gap-space-sm">
           <div class="flex items-center gap-space-sm min-w-0">
             <div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
@@ -240,6 +307,7 @@
         </div>${pinRow}
         </div>`;
     }).join('');
+    if (M) list.querySelectorAll('.pin-panel').forEach((el) => M.growFrom(el, panelH[el.dataset.ip] || 0));
 
     list.querySelectorAll('.unlock-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -288,7 +356,8 @@
     list.querySelectorAll('.unlock-settings-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const ip = e.currentTarget.dataset.ip;
-        if (pinOpen.has(ip)) pinOpen.delete(ip); else pinOpen.add(ip);
+        if (pinOpen.has(ip)) { closePin(ip); return; }
+        pinOpen.add(ip);
         renderRecent();
       });
     });
@@ -347,16 +416,14 @@
     list.querySelectorAll('.pin-input').forEach(input => {
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') submitPin(e.currentTarget.dataset.ip);
-        if (e.key === 'Escape') { pinOpen.delete(e.currentTarget.dataset.ip); renderRecent(); }
+        if (e.key === 'Escape') closePin(e.currentTarget.dataset.ip);
       });
     });
     list.querySelector('.pin-input')?.focus();
     list.querySelectorAll('.pin-cancel-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const ip = e.currentTarget.dataset.ip;
-        pinOpen.delete(ip);
-        delete pinNote[ip];
-        renderRecent();
+        closePin(ip, () => { delete pinNote[ip]; });
       });
     });
     list.querySelectorAll('.forget-pin-btn').forEach(btn => {
@@ -464,7 +531,8 @@
     const visible = showUnsigned ? devices : signed;
 
     if (countLabel) {
-      countLabel.textContent = signed.length ? `Знайдені пристрої (${signed.length})` : 'Знайдені пристрої';
+      const label = signed.length ? `Знайдені пристрої (${signed.length})` : 'Знайдені пристрої';
+      if (M) M.countText(countLabel, label); else countLabel.textContent = label;
     }
 
     // Перемикач "Показати непідписані" — тільки коли такі є
@@ -503,7 +571,7 @@
 
       if (device.kind === 'net') {
         return `
-          <div class="${CARD}">
+          <div class="${CARD}" data-kind="net">
             ${cardHead('text-on-surface-variant', 'lan', device.ip, 'порт невідомий', true)}
             <div class="flex items-center justify-between gap-space-sm pt-1">
               ${pill('neutral', 'Знайдемо самі (~15с)')}
@@ -938,7 +1006,16 @@
   // Кнопка "Показати/Сховати непідписані"
   document.getElementById('toggle-unsigned')?.addEventListener('change', (e) => {
     showUnsigned = e.currentTarget.checked;
-    renderDeviceList();
+    const netCards = document.querySelectorAll('#device-list > [data-kind="net"]');
+    if (showUnsigned) {
+      // Непідписані з'являються каскадом щоразу, коли їх показують
+      devices.filter(d => d.kind === 'net').forEach(d => seenCards.delete(`${d.kind}|${d.ip}|${d.port}`));
+      renderDeviceList();
+    } else if (M && netCards.length) {
+      M.fadeOut(netCards, renderDeviceList);
+    } else {
+      renderDeviceList();
+    }
   });
 
   // Кнопка оновлення сканування
