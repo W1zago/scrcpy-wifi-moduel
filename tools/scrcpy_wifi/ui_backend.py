@@ -29,6 +29,7 @@ from .mdns import mdns_discover_adb
 from .net import _tcp_port_open, discover_alive_ips
 from .quality import quality_args_for
 from .scrcpy import launch_scrcpy_for_device
+from . import unlock as phone_unlock
 
 NET_NAME = "Host on network (port unknown)"
 ELECTRON_LIBS = ("libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 "
@@ -66,7 +67,10 @@ class UiSession:
     def send_history(self):
         self.send("history", [
             {"ip": d["ip"], "port": d.get("port", 0), "name": d.get("name", ""),
-             "last_connected": d.get("last_connected", 0)}
+             "last_connected": d.get("last_connected", 0),
+             "has_pin": phone_unlock.has_pin(d["ip"]),
+             "lock_kind": phone_unlock.stored_kind(d["ip"]),
+             "has_grid": bool(phone_unlock.load_grid(d["ip"]))}
             for d in list_recent()
         ])
 
@@ -242,6 +246,21 @@ class UiSession:
                         str(cmd["code"]).strip(), cmd.get("quality", "auto"))
         elif kind == "forget":
             forget(cmd.get("ip", ""))
+            phone_unlock.forget_pin(cmd.get("ip", ""))
+            phone_unlock.forget_grid(cmd.get("ip", ""))
+            self.send_history()
+        elif kind == "unlock":
+            kind = cmd.get("kind") if cmd.get("kind") in phone_unlock.KINDS else ""
+            self._spawn(self.unlock, cmd["ip"].strip(), str(cmd.get("pin") or ""), kind)
+        elif kind == "test-grid":
+            self._spawn(self.test_grid, cmd["ip"].strip())
+        elif kind == "forget-grid":
+            phone_unlock.forget_grid(cmd.get("ip", "").strip())
+            self.send_history()
+        elif kind == "calibrate":
+            self._spawn(self.calibrate, cmd["ip"].strip())
+        elif kind == "forget-pin":
+            phone_unlock.forget_pin(cmd.get("ip", "").strip())
             self.send_history()
         elif kind == "history":
             self.send_history()
@@ -330,6 +349,86 @@ class UiSession:
             "error": "Paired, but the connection port was not found. Enter the port from "
                      "'IP address & Port' on the phone in the Manual form."})
         self.status("Connection port not found.")
+
+    def _serial_for(self, ip):
+        """Підключений ADB-серійник цього IP; якщо нема — пробуємо підключитись (без scrcpy)."""
+        for serial, state, _t in adb_devices():
+            if state == "device" and serial.split(":")[0] == ip:
+                return serial
+        for cand in self._port_candidates(ip, 0):
+            if adb_connect_fast(ip, cand, timeout=4.0):
+                return f"{ip}:{cand}"
+        return ""
+
+    def unlock(self, ip, pin="", kind=""):
+        """Розблокувати телефон. kind: pin / password / pattern / swipe; без pin і kind —
+        збережений спосіб. Новий спосіб з вікна зберігається, якщо спрацював."""
+        def result(state, message, **extra):
+            self.send("unlock-result", {"ip": ip, "state": state, "message": message, **extra})
+
+        if not kind and not pin:
+            pin, kind = phone_unlock.load_secret(ip)
+            if not phone_unlock.stored_kind(ip):
+                kind = ""
+        kind = kind or "pin"
+        if kind == "swipe":
+            pin = ""
+        elif not pin:
+            result("need_pin", "Choose how the phone unlocks - it will be saved encrypted on this PC.")
+            return
+        if not phone_unlock.valid_secret(kind, pin):
+            result("need_pin", {"pin": "Invalid PIN: 4-16 digits.",
+                                "pattern": "Invalid pattern: connect at least 4 dots."}
+                   .get(kind, "Invalid password."), kind=kind)
+            return
+        self.status(f"Unlocking {ip}...")
+        serial = self._serial_for(ip)
+        if not serial:
+            result("error", f"{ip} is not reachable over ADB. Connect to the phone first. "
+                            "After a phone reboot the first unlock has to be done on the phone.")
+            return
+        state = phone_unlock.unlock(serial, pin, kind, ip)
+        if state in ("unlocked", "already", "unknown"):
+            phone_unlock.save_pin(ip, pin, kind)  # PIN спрацював (або не заважав) — пам'ятаємо
+            self.send_history()
+        if state == "still_locked":
+            # Невірний PIN: стираємо, щоб наступне натискання не їло спроби Android
+            phone_unlock.forget_pin(ip)
+            self.send_history()
+            result("need_pin", "The phone is still locked - wrong PIN, password or pattern? "
+                               "Enter it again." if kind != "swipe" else
+                               "The phone is still locked - it has a PIN, password or pattern.",
+                   kind=kind, wrong=True)
+        elif state == "adb_error":
+            result("error", f"ADB command to {serial} failed. Reconnect and try again.")
+        else:
+            msg = {"unlocked": "Unlocked", "already": "Already unlocked",
+                   "unknown": "PIN sent (could not check the lock state)"}[state]
+            self.status(f"{msg}: {ip}")
+            result(state, msg)
+
+    def test_grid(self, ip):
+        """Торкнутись центральної точки сітки ключа на телефоні — видно, чи влучили."""
+        serial = self._serial_for(ip)
+        if not serial:
+            self.send("grid-test-result", {"ip": ip, "state": "error",
+                                           "message": f"{ip} is not reachable over ADB."})
+            return
+        state, source = phone_unlock.test_grid(serial, ip)
+        self.send("grid-test-result", {"ip": ip, "state": state, "source": source})
+
+    def calibrate(self, ip):
+        """Запам'ятати, де на телефоні сітка ключа: користувач торкається точок 1 і 9."""
+        serial = self._serial_for(ip)
+        if not serial:
+            self.send("calibrate-result", {"ip": ip, "ok": False,
+                                           "message": f"{ip} is not reachable over ADB."})
+            return
+        self.send("calibrate-result", {"ip": ip, "ok": None, "message": "waiting"})
+        bounds = phone_unlock.calibrate(serial, ip)
+        self.send_history()
+        self.send("calibrate-result", {"ip": ip, "ok": bool(bounds), "bounds": bounds,
+                                       "message": "saved" if bounds else "no taps"})
 
     def _on_success(self, ip, port, quality):
         name = get_device_display_name(f"{ip}:{port}")

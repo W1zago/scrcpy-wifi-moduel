@@ -11,6 +11,74 @@
   // Непідписані (живі IP без даних ADB) сховані, поки юзер не попросить
   let showUnsigned = false;
   let recent = [];
+  // IP телефонів, у яких відкрите поле PIN для розблокування
+  const pinOpen = new Set();
+  const pinNote = {};
+  const pinMode = {};     // ip -> 'pin' | 'password' | 'pattern' | 'swipe'
+  const patternSeq = {};  // ip -> намальовані точки, напр. '14789'
+
+  // Сітка графічного ключа 3x3: точки як на клавіатурі телефону (1 2 3 / 4 5 6 / 7 8 9)
+  const PAT_SIZE = 156;
+  const patXY = (n) => {
+    const i = n - 1;
+    return [26 + (i % 3) * 52, 26 + Math.floor(i / 3) * 52];
+  };
+  function patternSvg(ip, seq) {
+    const pts = seq.split('').map(Number).map(patXY);
+    const line = pts.length > 1
+      ? `<polyline points="${pts.map(p => p.join(',')).join(' ')}" class="fill-none stroke-primary" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>`
+      : '';
+    const dots = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => {
+      const [x, y] = patXY(n);
+      const on = seq.includes(String(n));
+      return `<circle cx="${x}" cy="${y}" r="${on ? 9 : 6}" class="${on ? 'fill-primary' : 'fill-outline-variant'}"/>`;
+    }).join('');
+    return `<svg class="pattern-pad cursor-pointer touch-none shrink-0 rounded-lg bg-surface-container-high border border-outline-variant" data-ip="${ip}"
+                 width="${PAT_SIZE}" height="${PAT_SIZE}" viewBox="0 0 ${PAT_SIZE} ${PAT_SIZE}">${line}${dots}</svg>`;
+  }
+
+  // Малювання мишкою: натиснути на точку і вести; пропущену середню точку
+  // додаємо самі, як це робить Android (1->3 = 1,2,3, якщо 2 ще не було).
+  function attachPatternPad(svg, ip, onChange) {
+    let drawing = false;
+    const hit = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const x = (ev.clientX - r.left) * PAT_SIZE / r.width;
+      const y = (ev.clientY - r.top) * PAT_SIZE / r.height;
+      for (let n = 1; n <= 9; n++) {
+        const [px, py] = patXY(n);
+        if ((x - px) ** 2 + (y - py) ** 2 <= 20 * 20) return n;
+      }
+      return 0;
+    };
+    const add = (n) => {
+      let seq = patternSeq[ip] || '';
+      if (!n || seq.includes(String(n))) return;
+      const last = Number(seq.slice(-1));
+      if (last) {
+        const [ar, ac] = [Math.floor((last - 1) / 3), (last - 1) % 3];
+        const [br, bc] = [Math.floor((n - 1) / 3), (n - 1) % 3];
+        if ((ar + br) % 2 === 0 && (ac + bc) % 2 === 0) {
+          const mid = ((ar + br) / 2) * 3 + (ac + bc) / 2 + 1;
+          if (!seq.includes(String(mid))) seq += mid;
+        }
+      }
+      patternSeq[ip] = seq + n;
+      onChange();
+    };
+    svg.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      svg.setPointerCapture(ev.pointerId);
+      drawing = true;
+      patternSeq[ip] = '';
+      add(hit(ev));
+      onChange();
+    });
+    svg.addEventListener('pointermove', (ev) => { if (drawing) add(hit(ev)); });
+    const stop = () => { drawing = false; };
+    svg.addEventListener('pointerup', stop);
+    svg.addEventListener('pointercancel', stop);
+  }
 
   // Вибір якості пам'ятаємо між запусками
   const qualitySelect = document.getElementById('quality-select');
@@ -33,6 +101,12 @@
     hideError();
     showToast(`Парування з ${ip}:${port}...`);
     if (api) api.pairDevice(ip, port, code, quality());
+  }
+
+  function unlockPhone(ip, pin, kind = '') {
+    hideError();
+    showToast(`Розблокування ${ip}...`);
+    if (api && api.unlockDevice) api.unlockDevice(ip, pin, kind);
   }
 
   // Помилка лишається на екрані, поки її не закрили або не почали нову спробу
@@ -76,8 +150,75 @@
     section.classList.add('flex');
     list.innerHTML = recent.map((raw) => {
       const d = escapeDevice(raw);
+      const open = pinOpen.has(raw.ip);
+      const KIND_LABEL = { pin: 'PIN', password: 'пароль', pattern: 'графічний ключ', swipe: 'свайп' };
+      const settingsBtn = `<button class="unlock-settings-btn w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors duration-150" title="Налаштувати розблокування (спосіб, калібрування сітки)" data-ip="${d.ip}"><span class="material-symbols-outlined text-[16px]">tune</span></button>`;
+      const mode = pinMode[raw.ip] || (raw.lock_kind || 'pin');
+      const tab = (m, label) => `<button class="pin-mode-btn px-space-sm py-0.5 rounded-md text-label-sm ${mode === m ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-container-high'}" data-ip="${d.ip}" data-mode="${m}">${label}</button>`;
+      const seq = patternSeq[raw.ip] || '';
+      const btnGhost = 'px-space-sm py-1 rounded-lg text-label-md text-on-surface-variant hover:bg-surface-container-high transition-colors duration-150';
+      const okBtn = `<button class="pin-ok-btn px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-container text-label-md font-medium hover:bg-primary transition-colors duration-150" data-ip="${d.ip}">Розблокувати</button>`;
+      const cancelBtn = `<button class="pin-cancel-btn ${btnGhost}" data-ip="${d.ip}">Закрити</button>`;
+      const textInput = (type, placeholder, numeric) => `
+            <div class="flex items-center gap-space-xs">
+              <div class="relative flex-1 min-w-0">
+                <input type="password" ${numeric ? 'inputmode="numeric" pattern="[0-9]*"' : ''} autocomplete="off" maxlength="${numeric ? 16 : 64}" placeholder="${placeholder}" data-ip="${d.ip}" data-kind="${type}"
+                       class="pin-input w-full rounded-lg bg-surface-container-high border border-outline-variant pl-space-sm pr-8 py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+                <button class="pin-eye-btn absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="Показати / сховати" data-ip="${d.ip}" tabindex="-1"><span class="material-symbols-outlined text-[16px]">visibility</span></button>
+              </div>
+              ${cancelBtn}${okBtn}
+            </div>`;
+      const gridState = raw.has_grid
+        ? '<span class="text-primary">Сітку відкалібровано для цього телефону.</span>'
+        : 'Сітка: типове розташування. Якщо ключ іде мимо точок — відкалібруйте.';
+      let body;
+      if (mode === 'pattern') {
+        body = `
+            <div class="flex items-start gap-space-md">
+              ${patternSvg(d.ip, seq)}
+              <div class="flex flex-col gap-space-xs flex-1 min-w-0">
+                <span class="pattern-hint text-label-sm text-on-surface-variant">${seq.length >= 4 ? `Точок: ${seq.length}` : 'Натисніть на точку й ведіть мишкою, мінімум 4 точки.'}</span>
+                <div class="flex items-center gap-space-xs flex-wrap">
+                  <button class="pattern-clear-btn ${btnGhost}" data-ip="${d.ip}">Очистити</button>${cancelBtn}${okBtn}
+                </div>
+                <div class="flex flex-col gap-1 mt-space-xs p-space-sm rounded-lg bg-surface-container-high border border-outline-variant">
+                  <span class="text-label-sm text-on-surface-variant">${gridState}</span>
+                  <div class="flex items-center gap-space-xs flex-wrap">
+                    <button class="pattern-calibrate-btn ${btnGhost} flex items-center gap-1" data-ip="${d.ip}" title="На телефоні торкнетесь лівої верхньої і правої нижньої точки"><span class="material-symbols-outlined text-[16px]">crop_free</span>Калібрувати</button>
+                    <button class="pattern-test-btn ${btnGhost} flex items-center gap-1" data-ip="${d.ip}" title="ПК торкнеться центральної точки на телефоні — видно, чи влучає. Спробою не рахується"><span class="material-symbols-outlined text-[16px]">my_location</span>Перевірити</button>
+                    ${raw.has_grid ? `<button class="pattern-reset-btn ${btnGhost}" data-ip="${d.ip}">Скинути</button>` : ''}
+                  </div>
+                </div>
+              </div>
+            </div>`;
+      } else if (mode === 'swipe') {
+        body = `
+            <div class="flex items-center gap-space-xs">
+              <span class="flex-1 min-w-0 text-label-sm text-on-surface-variant">Телефон без PIN, пароля і ключа: ПК просто розбудить екран і проведе вгору.</span>
+              ${cancelBtn}${okBtn}
+            </div>`;
+      } else if (mode === 'password') {
+        body = textInput('password', 'Пароль (літери, цифри, символи)', false);
+      } else {
+        body = textInput('pin', 'PIN (лише цифри)', true);
+      }
+      const savedLine = raw.has_pin
+        ? `<div class="flex items-center justify-between gap-space-sm text-label-sm text-on-surface-variant">
+              <span>Збережено: ${KIND_LABEL[raw.lock_kind] || 'PIN'}. Кнопка «Розблокувати» в рядку використовує його одразу.</span>
+              <button class="forget-pin-btn shrink-0 px-space-sm py-0.5 rounded-md text-label-sm text-error hover:bg-error-container/20" data-ip="${d.ip}">Видалити збережене</button>
+            </div>` : '';
+      const pinRow = open ? `
+          <div class="flex flex-col gap-space-xs pt-space-sm border-t border-outline-variant">
+            <div class="flex items-center gap-1 flex-wrap">
+              <span class="text-label-sm text-on-surface-variant mr-1">Спосіб:</span>
+              ${tab('pin', 'PIN')}${tab('password', 'Пароль')}${tab('pattern', 'Графічний ключ')}${tab('swipe', 'Без пароля')}
+            </div>
+            <span class="text-label-sm text-on-surface-variant">${escapeHtml(pinNote[raw.ip] || 'Як розблоковується телефон? Збережеться зашифрованим на цьому ПК.')}</span>
+            ${savedLine}${body}
+          </div>` : '';
       return `
-        <div class="card-in bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex items-center justify-between gap-space-sm">
+        <div class="card-in bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
+        <div class="flex items-center justify-between gap-space-sm">
           <div class="flex items-center gap-space-sm min-w-0">
             <div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
               <span class="material-symbols-outlined text-[18px]">smartphone</span>
@@ -89,11 +230,144 @@
           </div>
           <div class="flex items-center gap-space-xs shrink-0">
             <button class="forget-btn px-space-sm py-1 rounded-lg text-label-md text-error hover:bg-error-container/20 transition-colors duration-150" title="Забути пристрій" data-ip="${d.ip}">Забути</button>
+            ${settingsBtn}
+            <button class="unlock-btn px-space-sm py-1.5 rounded-lg border border-outline-variant text-on-surface text-label-md flex items-center gap-1 hover:bg-surface-container-high transition-colors duration-150"
+                    title="${raw.has_pin ? 'Розбудити й розблокувати збереженим способом' : 'Розблокувати телефон через ADB'}" data-ip="${d.ip}">
+              <span class="material-symbols-outlined text-[16px]">lock_open</span>Розблокувати</button>
             <button class="recent-connect-btn px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-container text-label-md font-medium hover:bg-primary transition-colors duration-150"
                     data-ip="${d.ip}" data-port="${d.port}">Підключити</button>
           </div>
+        </div>${pinRow}
         </div>`;
     }).join('');
+
+    list.querySelectorAll('.unlock-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        const dev = recent.find(d => d.ip === ip);
+        if (dev && dev.has_pin) {
+          unlockPhone(ip, '');
+        } else {
+          pinOpen.add(ip);
+          renderRecent();
+        }
+      });
+    });
+    const submitPin = (ip) => {
+      const dev = recent.find(d => d.ip === ip) || {};
+      const kind = pinMode[ip] || dev.lock_kind || 'pin';
+      let pin = '';
+      if (kind === 'swipe') {
+        pin = '';
+      } else if (kind === 'pattern') {
+        pin = patternSeq[ip] || '';
+        if (pin.length < 4) { showToast('Ключ: з\'єднайте мінімум 4 точки', true); return; }
+      } else {
+        const input = list.querySelector(`.pin-input[data-ip="${CSS.escape(ip)}"]`);
+        pin = input ? input.value : '';
+        if (!pin) { input?.focus(); return; }
+        if (kind === 'pin' && !/^[0-9]{4,16}$/.test(pin)) {
+          showToast('PIN — від 4 до 16 цифр. Для літер оберіть «Пароль»', true);
+          input?.focus();
+          return;
+        }
+      }
+      pinOpen.delete(ip);
+      delete pinNote[ip];
+      delete patternSeq[ip];
+      renderRecent();
+      unlockPhone(ip, pin, kind);
+    };
+    list.querySelectorAll('.pin-mode-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const { ip, mode } = e.currentTarget.dataset;
+        pinMode[ip] = mode;
+        renderRecent();
+      });
+    });
+    list.querySelectorAll('.unlock-settings-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        if (pinOpen.has(ip)) pinOpen.delete(ip); else pinOpen.add(ip);
+        renderRecent();
+      });
+    });
+    list.querySelectorAll('.pin-eye-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const input = e.currentTarget.parentElement.querySelector('.pin-input');
+        if (!input) return;
+        input.type = input.type === 'password' ? 'text' : 'password';
+        e.currentTarget.querySelector('span').textContent = input.type === 'password' ? 'visibility' : 'visibility_off';
+        input.focus();
+      });
+    });
+    list.querySelectorAll('.pattern-test-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        hideError();
+        showToast('Торкаюсь центральної точки на телефоні...');
+        if (api && api.testGrid) api.testGrid(e.currentTarget.dataset.ip);
+      });
+    });
+    list.querySelectorAll('.pattern-reset-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        recent = recent.map(d => (d.ip === ip ? { ...d, has_grid: false } : d));
+        renderRecent();
+        if (api && api.forgetGrid) api.forgetGrid(ip);
+        showToast('Калібрування скинуто');
+      });
+    });
+    list.querySelectorAll('.pattern-calibrate-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        hideError();
+        if (api && api.calibrateGrid) api.calibrateGrid(e.currentTarget.dataset.ip);
+      });
+    });
+    list.querySelectorAll('.pattern-clear-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        patternSeq[e.currentTarget.dataset.ip] = '';
+        renderRecent();
+      });
+    });
+    list.querySelectorAll('.pattern-pad').forEach(svg => {
+      const ip = svg.dataset.ip;
+      // Перемальовуємо лише саму сітку, щоб не губити захоплення миші
+      attachPatternPad(svg, ip, () => {
+        const seq = patternSeq[ip] || '';
+        const tmp = document.createElement('div');
+        tmp.innerHTML = patternSvg(ip, seq);
+        svg.innerHTML = tmp.firstElementChild.innerHTML;
+        const hint = svg.parentElement.querySelector('.pattern-hint');
+        if (hint) hint.textContent = seq.length >= 4 ? `Точок: ${seq.length}` : 'Натисніть на точку й ведіть мишкою, мінімум 4 точки.';
+      });
+    });
+    list.querySelectorAll('.pin-ok-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => submitPin(e.currentTarget.dataset.ip));
+    });
+    list.querySelectorAll('.pin-input').forEach(input => {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitPin(e.currentTarget.dataset.ip);
+        if (e.key === 'Escape') { pinOpen.delete(e.currentTarget.dataset.ip); renderRecent(); }
+      });
+    });
+    list.querySelector('.pin-input')?.focus();
+    list.querySelectorAll('.pin-cancel-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        pinOpen.delete(ip);
+        delete pinNote[ip];
+        renderRecent();
+      });
+    });
+    list.querySelectorAll('.forget-pin-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const ip = e.currentTarget.dataset.ip;
+        recent = recent.map(d => (d.ip === ip ? { ...d, has_pin: false, lock_kind: '' } : d));
+        renderRecent();
+        if (api && api.forgetPin) api.forgetPin(ip);
+        showToast(`Збережене розблокування для ${ip} видалено`);
+      });
+    });
 
     list.querySelectorAll('.recent-connect-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -360,6 +634,80 @@
       api.onError((err) => {
         console.error('[Python Error]', err);
         showError('Помилка', (err && err.message) || String(err));
+      });
+    }
+
+    if (api.onUnlockResult) {
+      api.onUnlockResult((r) => {
+        if (!r) return;
+        if (r.state === 'need_pin') {
+          const wrong = !!r.wrong;
+          if (r.kind) pinMode[r.ip] = r.kind;
+          if (wrong) {
+            pinNote[r.ip] = r.kind === 'swipe'
+              ? 'Телефон досі заблокований — у нього є PIN, пароль чи ключ. Оберіть потрібний спосіб.'
+              : (r.kind === 'pattern'
+                ? 'Телефон досі заблокований — ключ не той або сітка не збігається. Спробуйте «Перевірити» / «Калібрувати».'
+                : 'Телефон досі заблокований — невірний PIN чи пароль? Спробуйте ще раз.');
+          } else if (/invalid/i.test(r.message || '')) {
+            pinNote[r.ip] = { pin: 'PIN — від 4 до 16 цифр.', pattern: 'Ключ: мінімум 4 точки.' }[r.kind] || 'Некоректний пароль.';
+          } else {
+            pinNote[r.ip] = 'Як розблоковується телефон? Збережеться зашифрованим на цьому ПК.';
+          }
+          pinOpen.add(r.ip);
+          renderRecent();
+          if (wrong) showToast('✗ Не розблоковано', true);
+        } else if (r.state === 'error') {
+          showToast('✗ Не вдалося розблокувати', true);
+          showError(`Не вдалося розблокувати ${r.ip}`,
+                    /not reachable/i.test(r.message || '')
+                      ? 'Телефон недоступний через ADB. Спершу підключіться. Після перезавантаження телефону перший раз PIN треба ввести на самому телефоні.'
+                      : (r.message || 'Помилка ADB.'));
+        } else {
+          const text = { unlocked: '✓ Розблоковано', already: '✓ Телефон уже розблокований',
+                         unknown: 'PIN надіслано (стан блокування не вдалося перевірити)' }[r.state] || r.message;
+          showToast(`${text}: ${r.ip}`);
+        }
+      });
+    }
+
+    if (api.onGridTestResult) {
+      api.onGridTestResult((r) => {
+        if (!r) return;
+        if (r.state === 'tapped') {
+          showToast(r.source === 'calibrated'
+            ? 'Торкнувся центральної точки (за калібруванням). Чи засвітилась вона на телефоні?'
+            : 'Торкнувся центральної точки (типове місце). Не засвітилась — відкалібруйте.');
+        } else if (r.state === 'already') {
+          showToast('Телефон розблокований — заблокуйте його, щоб перевірити сітку', true);
+        } else {
+          showToast('✗ Не вдалося перевірити', true);
+          showError(`Перевірка сітки ${r.ip}`, 'Телефон недоступний через ADB. Спершу підключіться.');
+        }
+      });
+    }
+
+    if (api.onCalibrateResult) {
+      api.onCalibrateResult((r) => {
+        if (!r) return;
+        if (r.ok === null) {
+          pinNote[r.ip] = 'Калібрування: на телефоні торкніться ЛІВОЇ ВЕРХНЬОЇ точки, потім ПРАВОЇ НИЖНЬОЇ (просто торкнутись, не малювати). 40 секунд.';
+          pinOpen.add(r.ip);
+          renderRecent();
+          showToast('Торкніться на телефоні точок 1 і 9');
+        } else if (r.ok) {
+          pinNote[r.ip] = 'Сітку збережено. Намалюйте ключ і натисніть «Розблокувати».';
+          renderRecent();
+          showToast('✓ Сітку відкалібровано');
+        } else {
+          delete pinNote[r.ip];
+          renderRecent();
+          showToast('✗ Калібрування не вдалося', true);
+          showError(`Калібрування ${r.ip} не вдалося`,
+                    /not reachable/i.test(r.message || '')
+                      ? 'Телефон недоступний через ADB. Спершу підключіться.'
+                      : 'Не дочекався двох дотиків. Відкрийте сітку ключа на телефоні й торкніться лівої верхньої, потім правої нижньої точки.');
+        }
       });
     }
 

@@ -48,6 +48,7 @@ used for mirroring.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
 - 📲 **Optional Tunnel App**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release download (`scrcpy-wifi-tunnel.apk`), fetched only when needed.
+- 🔓 **Remote Unlock**: Wake and unlock a locked phone from the PC (PIN, password, a pattern drawn with the mouse with per-phone grid calibration, or a plain swipe; stored DPAPI-encrypted).
 - ♻️ **Auto-Reconnect**: If Wi-Fi or mobile data drops mid-session, scrcpy restarts by itself once the phone is reachable again.
 - 🧪 **Simulation Mode**: Integrated test environment with mock ADB daemons for testing without physical hardware.
 
@@ -225,6 +226,25 @@ port is picked up via mDNS); close the scrcpy window to finish.
 
 - **Recent** — phones you connected before, one click to connect again
   (if the port changed after a reboot, it is found automatically).
+- **Unlock** — wakes a locked phone and unlocks it over ADB, then checks that the lock
+  screen is gone. Open the ⚙ (tune) button next to it to pick how the phone unlocks:
+  - **PIN** (digits) or **Password** (any text) — swipe up, type it, Enter;
+  - **Pattern** — draw it with the mouse on the 3x3 grid; the PC draws it on the phone
+    with `input motionevent`;
+  - **No password** — just wake the screen and swipe up.
+
+  The choice is saved in `build/unlock.json`, encrypted with Windows DPAPI (only your
+  Windows account on this PC can read it; on Linux/macOS the file is `chmod 600`), and
+  later the row's **Unlock** button uses it in one click. A wrong secret is forgotten at
+  once so repeated clicks do not burn Android's attempts.
+
+  **Pattern grid calibration** (for any phone): the pattern grid sits in a different place
+  on every phone, and Samsung One UI hides it from `uiautomator` and screenshots. In the
+  Pattern tab press **Calibrate** and tap the top-left, then the bottom-right dot on the
+  phone; the PC reads the taps with `getevent` and remembers the grid for that phone.
+  **Check** makes the PC tap the centre dot so you can see whether it hits (a one-dot
+  pattern is not counted as a failed attempt); **Reset** goes back to the default place.
+  After a phone reboot ADB is closed until the phone is unlocked by hand once.
 - **Quality** — `auto` (picked from ping to the phone), `High`, `Balance`, `Speed`;
   the choice is remembered.
 - Errors stay on screen with the reason and what to do

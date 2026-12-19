@@ -170,6 +170,9 @@ function setupBackendCommunication() {
       'pair-result',
       'history',
       'session',
+      'unlock-result',
+      'calibrate-result',
+      'grid-test-result',
       'error'
     ];
 
@@ -220,6 +223,27 @@ ipcMain.handle('pair-device', async (event, { ip, port, code, quality }) => {
 
 ipcMain.handle('forget-device', async (event, { ip }) => {
   sendToPython({ type: 'forget', ip });
+});
+
+ipcMain.handle('unlock-device', async (event, { ip, pin, kind }) => {
+  const kinds = ['pin', 'password', 'pattern', 'swipe'];
+  sendToPython({ type: 'unlock', ip, pin: pin || '', kind: kinds.includes(kind) ? kind : '' });
+});
+
+ipcMain.handle('calibrate-grid', async (event, { ip }) => {
+  sendToPython({ type: 'calibrate', ip });
+});
+
+ipcMain.handle('test-grid', async (event, { ip }) => {
+  sendToPython({ type: 'test-grid', ip });
+});
+
+ipcMain.handle('forget-grid', async (event, { ip }) => {
+  sendToPython({ type: 'forget-grid', ip });
+});
+
+ipcMain.handle('forget-pin', async (event, { ip }) => {
+  sendToPython({ type: 'forget-pin', ip });
 });
 
 ipcMain.handle('request-history', async () => {
