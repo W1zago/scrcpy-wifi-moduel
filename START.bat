@@ -1,5 +1,7 @@
 @echo off
 REM START.bat - double-click and everything works. No manual input needed.
+REM No arguments = start WITHOUT a console (START_HIDDEN.vbs, log in logs\).
+REM "START.bat debug" = the same, but with this console visible.
 REM NOTE: this file must stay pure ASCII + CRLF, otherwise cmd.exe
 REM breaks lines on multi-byte chars and the window flashes and closes.
 REM All user messages live in tools/auto_run.py (Python handles UTF-8 fine).
@@ -20,6 +22,8 @@ if not defined PY (
 if not defined PY goto :NOPYTHON
 
 REM ---- dispatch by first argument, default = auto ----
+if "%~1"=="" goto :HIDDEN
+if "%~1"=="debug" goto :AUTO
 if "%~1"=="demo" goto :DEMO
 if "%~1"=="real" goto :REAL
 if "%~1"=="check" goto :CHECK
@@ -30,8 +34,13 @@ if "%~1"=="remote" goto :REMOTE
 if "%~1"=="remote-pair" goto :REMOTEPAIR
 if "%~1"=="--update" goto :UPDATE
 if "%~1"=="--update-check" goto :UPDATECHECK
-if "%~1"=="" goto :AUTO
 goto :CUSTOM
+
+:HIDDEN
+REM hand off to the hidden launcher; this console closes right away
+if not exist "%~dp0START_HIDDEN.vbs" goto :AUTO
+start "" wscript.exe "%~dp0START_HIDDEN.vbs"
+exit /b 0
 
 :AUTO
 %PY% tools\auto_run.py --mode auto
@@ -85,7 +94,7 @@ echo.
 echo [AUTO] Exit code: %RC%
 if not "%RC%"=="0" (
   echo [AUTO] Something went wrong - read the messages above.
-  echo [AUTO] Tip: run "START.bat check" or "START.bat dry-run" to diagnose.
+  echo [AUTO] Tip: run "START.bat debug", "START.bat check" or "START.bat dry-run" to diagnose.
 )
 echo [AUTO] Press any key to close this window...
 pause >nul

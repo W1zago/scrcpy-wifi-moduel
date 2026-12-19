@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-WIN_LAUNCHERS = ["START.bat", "START_CONSOLE.bat", "START_UI.bat", "START_REMOTE.bat"]
+WIN_LAUNCHERS = ["START.bat", "START_HIDDEN.vbs", "START_CONSOLE.bat", "START_UI.bat", "START_REMOTE.bat"]
 LINUX_LAUNCHERS = ["START.sh", "START_CONSOLE.sh", "START_UI.sh"]
 ALWAYS = ["tools", "ui", "scripts", "src", "CMakeLists.txt", "README.md",
           "LICENSE", "VERSION"]

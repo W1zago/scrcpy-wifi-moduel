@@ -27,3 +27,5 @@ android/app/build/
 android/local.properties
 android/.idea/
 android/.kotlin/
+# лог прихованого запуску (START_HIDDEN.vbs)
+logs/

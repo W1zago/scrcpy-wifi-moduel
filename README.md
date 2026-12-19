@@ -179,6 +179,14 @@ START.bat
 ```
 
 Closed it without a choice — the script continues automatically in the console.
+
+Without a console window (Windows; point your desktop shortcut here). The log goes to
+`logs\scrcpy-wifi.log`; if something fails, a message box shows where it is:
+
+```cmd
+START_HIDDEN.vbs
+```
+
 Console-only mode (never opens a window):
 
 ```cmd
