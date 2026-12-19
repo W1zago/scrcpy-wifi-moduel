@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">scrcpy-wifi tunnel</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="not_paired">Not paired. Connect this phone to your PC (USB or the same Wi-Fi) and run START.bat remote-pair, or paste the pairing link below.</string>
+    <string name="paired_with">Paired with PC: %1$s</string>
+    <string name="pc_addresses">PC addresses: %1$s (port %2$d)</string>
+    <string name="state_stopped">Tunnel is off</string>
+    <string name="state_connecting">Connecting to the PC…</string>
+    <string name="state_connected">Connected to %1$s via %2$s</string>
+    <string name="state_retrying">No connection to the PC (%1$s). Retrying…</string>
+    <string name="adbd_checking">Checking adb on this phone…</string>
+    <string name="adbd_ok">adb on this phone: ready (port %1$d)</string>
+    <string name="adbd_missing">adb on this phone is NOT listening on port %1$d. After every reboot connect the phone to the PC once and run START.bat remote-pair.</string>
+    <string name="traffic">Active: %1$d · sent %2$s · received %3$s</string>
+    <string name="how_to">On the PC run START.bat remote, then tap Connect here. Works from any network, including mobile data.</string>
+    <string name="battery">Allow running in the background</string>
+    <string name="save_link">Save pairing link</string>
+    <string name="link_saved">Paired with %1$s</string>
+    <string name="link_invalid">Not a valid pairing link: %1$s</string>
+    <string name="notif_channel">Tunnel</string>
+    <string name="notif_stop">Stop</string>
+</resources>

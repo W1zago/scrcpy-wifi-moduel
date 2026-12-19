@@ -3,3 +3,6 @@
 *.sh text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+# Gradle wrapper of the Android tunnel app
+android/gradlew text eol=lf
+*.jar binary

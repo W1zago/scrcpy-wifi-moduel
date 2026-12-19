@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # START.sh - double-click (or ./START.sh) and everything works. Linux/macOS.
-# Usage: ./START.sh [demo|real|check|dry-run|install|--scan|--no-gui|...]
+# Usage: ./START.sh [demo|real|check|dry-run|install|remote|remote-pair|--scan|--no-gui|...]
 set -u
 cd "$(dirname "$0")"
 
@@ -29,6 +29,8 @@ case "${1:-}" in
   update)  exec "$PY" tools/auto_run.py --update "${@:2}" ;;
   --update) exec "$PY" tools/auto_run.py --update "${@:2}" ;;
   --update-check) exec "$PY" tools/auto_run.py --update-check ;;
+  remote)  exec "$PY" tools/auto_run.py --tunnel "${@:2}" ;;
+  remote-pair) exec "$PY" tools/auto_run.py --tunnel-pair "${@:2}" ;;
   "")      exec "$PY" tools/auto_run.py --mode auto ;;
   *)       exec "$PY" tools/auto_run.py "$@" ;;
 esac

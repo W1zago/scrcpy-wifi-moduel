@@ -17,6 +17,7 @@ from .scrcpy import build_scrcpy_cmd, run_scrcpy_supervised
 from .deps import _manual_install_cmd, _os_pkgs, check_compiler, check_gui, check_vhci, ensure_built, install_deps, offer_install_missing_deps
 from .console import setup_phone_wifi
 from .ui_backend import electron_gui_mode
+from .tunnel import DEFAULT_TUNNEL_PORT
 
 
 class ProcMon:
@@ -136,6 +137,19 @@ def main():
                     help="No window - console prompts only")
     ap.add_argument("--electron-mode", action="store_true",
                     help="JSON event mode for Electron GUI")
+    ap.add_argument("--tunnel", action="store_true",
+                    help="Remote mode: the phone is on ANY network (mobile data). Waits for the "
+                         "'scrcpy-wifi tunnel' app on the phone and starts scrcpy through it")
+    ap.add_argument("--tunnel-pair", action="store_true",
+                    help="Pair the phone for remote mode (once, phone connected over USB or the "
+                         "same Wi-Fi): installs the app, sends it the keys, enables adb tcpip 5555")
+    ap.add_argument("--tunnel-port", type=int, default=DEFAULT_TUNNEL_PORT,
+                    help=f"TCP port the phone connects to (default {DEFAULT_TUNNEL_PORT})")
+    ap.add_argument("--tunnel-host", default="",
+                    help="Public address(es) of this PC for the phone, comma-separated "
+                         "(public IP or DDNS name). Default: found via UPnP")
+    ap.add_argument("--no-upnp", action="store_true",
+                    help="Do not open the tunnel port on the router via UPnP")
     ap.add_argument("--update", action="store_true",
                     help="Download and install update from GitHub Releases (explicit only)")
     ap.add_argument("--update-check", action="store_true",
@@ -175,6 +189,14 @@ def main():
         _mod2 = _ilu2.module_from_spec(_spec2)
         _spec2.loader.exec_module(_mod2)
         return _mod2.run_update(yes=bool(getattr(args, "yes", False)))
+
+    if args.tunnel_pair or args.tunnel:
+        from .remote import pair_main, serve_main
+        if args.tunnel_pair:
+            print("=== scrcpy over the internet - PAIRING the phone app ===", flush=True)
+            return pair_main(args)
+        print("=== scrcpy over the internet - REMOTE mode (reverse tunnel) ===", flush=True)
+        return serve_main(args)
 
     if args.electron_mode:
         _cli_scan_ports = [p for p in parse_scan_ports(args.scan_ports, args.adb_port)

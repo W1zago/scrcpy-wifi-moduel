@@ -6,7 +6,9 @@ name: release
 # The workflow builds C++ binaries on both OSes, packs them with the
 # Python tools / launchers / UI sources and publishes a GitHub Release
 # with two archives: scrcpy-wifi-module-win64.zip and
-# scrcpy-wifi-module-linux.tar.gz
+# scrcpy-wifi-module-linux.tar.gz, plus the optional phone app for remote mode
+# as a separate asset (scrcpy-wifi-tunnel.apk). It is NOT packed into the
+# archives: the launcher downloads it on demand (START.bat remote-pair).
 # (UI node_modules are NOT packed — installed on user machines via
 #  `cd ui && npm install`, the app offers it automatically.)
 
@@ -19,6 +21,38 @@ permissions:
   contents: write
 
 jobs:
+  android:
+    name: build tunnel app (APK)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The runner image already has the Android SDK (ANDROID_HOME) with accepted licenses.
+      - name: Build APK + unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest --console=plain
+
+      - name: Collect APK
+        run: |
+          mkdir -p apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk/scrcpy-wifi-tunnel.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrcpy-wifi-tunnel.apk
+          path: apk/scrcpy-wifi-tunnel.apk
+          if-no-files-found: error
+
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -75,7 +109,7 @@ jobs:
 
   publish:
     name: publish release
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts

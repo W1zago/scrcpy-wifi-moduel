@@ -7,7 +7,8 @@
 
 В архів входять: лаунчери під ОС, tools/, ui/ (БЕЗ node_modules — ставиться
 командою cd ui && npm install), scripts/, src/, CMakeLists.txt, README.md,
-LICENSE і зібрані бінарники з build/ (якщо є).
+LICENSE і зібрані бінарники з build/ (якщо є). Програма тунелю для телефону
+(scrcpy-wifi-tunnel.apk) — окремий файл релізу, лаунчер докачує її сам за потреби.
 """
 import argparse
 import sys
@@ -17,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-WIN_LAUNCHERS = ["START.bat", "START_CONSOLE.bat", "START_UI.bat"]
+WIN_LAUNCHERS = ["START.bat", "START_CONSOLE.bat", "START_UI.bat", "START_REMOTE.bat"]
 LINUX_LAUNCHERS = ["START.sh", "START_CONSOLE.sh", "START_UI.sh"]
 ALWAYS = ["tools", "ui", "scripts", "src", "CMakeLists.txt", "README.md",
           "LICENSE", "VERSION"]
