@@ -623,5 +623,6 @@ def gui_pick_and_connect(adb_port=DEFAULT_ADB_PORT, mdns_timeout=2.5, scan_timeo
             pass
     link.close()
     if result["ok"]:
+        settings.PICKED_IN_WINDOW = True
         return result["ip"], result["port"], True
     return "", 0, False

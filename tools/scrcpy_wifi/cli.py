@@ -16,7 +16,7 @@ from .quality import decide_quality, quality_args_for
 from .scrcpy import build_scrcpy_cmd, run_scrcpy_supervised
 from .deps import _manual_install_cmd, _os_pkgs, check_compiler, check_gui, check_vhci, ensure_built, install_deps, offer_install_missing_deps
 from .console import setup_phone_wifi
-from .ui_backend import electron_gui_mode
+from .ui_backend import electron_gui_mode, gui_pick_and_connect
 from .tunnel import DEFAULT_TUNNEL_PORT
 
 
@@ -303,11 +303,13 @@ def main():
             use_fake_adb = need_demo and (args.mode != "real")
 
     # Якість, вибрана у вікні, має пріоритет над авто (якщо --quality не задано явно)
+    cli_quality = args.quality
     if settings.UI_QUALITY and args.quality == "auto":
         args.quality = settings.UI_QUALITY
 
     if not experimental:
-        return _run_plain_scrcpy(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy)
+        return _plain_scrcpy_with_window(args, adb_host, adb_port_eff, use_fake_adb,
+                                         has_scrcpy, cli_quality)
 
     # ===== ЕКСПЕРИМЕНТАЛЬНО: віртуальний USB через C++ агенти =====
     log("EXPERIMENTAL virtual USB mode (--experimental-usb): building/starting the C++ agents.")
@@ -492,8 +494,47 @@ def _setup_console():
         pass
 
 
-def _run_plain_scrcpy(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy):
-    """Звичайний сценарій: телефон уже підключено по Wi-Fi -> scrcpy з автоперепідключенням."""
+def _plain_scrcpy_with_window(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy,
+                              cli_quality, pick_window=None):
+    """scrcpy для вибраного телефону; якщо його вибрали у вікні програми, то після
+    закриття scrcpy вікно відкривається знову. Закрили вікно без вибору — кінець.
+
+    pick_window() -> (ip, port, ok) | None — для тестів (за замовчуванням вікно програми).
+    """
+    if pick_window is None:
+        scan_ports = ([p for p in parse_scan_ports(args.scan_ports, args.adb_port)
+                       if p != args.adb_port] if getattr(args, "scan_ports", "") else [])
+
+        def pick_window():
+            return gui_pick_and_connect(args.adb_port, args.mdns_timeout, args.scan_timeout,
+                                        None, scan_ports=scan_ports)
+    while True:
+        session = {}
+        rc = _run_plain_scrcpy(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy,
+                               session=session)
+        if not (settings.PICKED_IN_WINDOW and session.get("closed")):
+            return rc
+        log("scrcpy closed - opening the app window again (close it to finish).")
+        settings.PICKED_IN_WINDOW = False
+        try:
+            picked = pick_window()
+        except Exception as e:
+            log(f"Window did not open ({e}) - finishing.")
+            return rc
+        if not picked or not picked[2]:
+            log("App window closed - finishing.")
+            return 0
+        adb_host, adb_port_eff, use_fake_adb = picked[0], picked[1], False
+        if settings.UI_QUALITY and cli_quality == "auto":
+            args.quality = settings.UI_QUALITY
+
+
+def _run_plain_scrcpy(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy, session=None):
+    """Звичайний сценарій: телефон уже підключено по Wi-Fi -> scrcpy з автоперепідключенням.
+
+    session['closed'] = True, якщо scrcpy відпрацював і закрився сам (не Ctrl+C).
+    """
+    session = session if session is not None else {}
     if args.dry_run:
         # У dry-run телефон не підключали — показуємо команду для вказаного/умовного IP
         host = adb_host if not use_fake_adb else (args.phone_ip or "<phone-ip>")
@@ -525,4 +566,5 @@ def _run_plain_scrcpy(args, adb_host, adb_port_eff, use_fake_adb, has_scrcpy):
     except KeyboardInterrupt:
         log("Ctrl+C - stopping.")
         return 0
+    session["closed"] = True
     return 0 if rc in (0, 2) else rc
