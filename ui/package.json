@@ -7,7 +7,8 @@
     "start": "electron .",
     "build:css": "tailwindcss -c tailwind.config.js -i renderer/tailwind.input.css -o renderer/tailwind.css --minify",
     "build:fonts": "python scripts/vendor_fonts.py",
-    "build": "npm run build:fonts && npm run build:css"
+    "build:android": "node scripts/sync_android.js",
+    "build": "npm run build:fonts && npm run build:css && npm run build:android"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.2",

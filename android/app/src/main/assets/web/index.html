@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html class="dark" lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Virtual USB Cable</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+  <!-- Та сама тема «Quiet Teal», що й у вікні на ПК.
+       tailwind.css і fonts/ копіюються з ui/ командою: cd ui && npm run build -->
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="tailwind.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="dot-grid-canvas min-h-screen flex flex-col text-on-background font-sans text-body-md antialiased select-none">
+
+  <!-- Header -->
+  <header class="w-full bg-surface-container border-b border-outline-variant">
+    <div class="max-w-md mx-auto flex items-center gap-space-sm w-full px-space-md py-space-sm">
+      <div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary">
+        <span class="material-symbols-outlined text-[20px]">usb</span>
+      </div>
+      <div>
+        <h1 class="text-title-md text-on-surface leading-tight">Virtual USB Cable</h1>
+        <p class="text-label-sm text-on-surface-variant" data-i18n="subtitle">Android тунель</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-md mx-auto px-space-md py-space-lg flex flex-col gap-space-md">
+
+    <!-- Статус тунелю -->
+    <section class="card-in bg-surface-container border border-outline-variant rounded-xl p-space-lg soft-shadow flex flex-col gap-space-md">
+      <div class="flex items-center justify-between gap-space-sm">
+        <span id="status-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-label-sm">
+          <span id="status-dot" class="w-2 h-2 rounded-full"></span>
+          <span id="status-pill-text"></span>
+        </span>
+        <span class="font-mono text-mono-sm text-on-surface-variant">ADB-over-TLS</span>
+      </div>
+
+      <div class="flex flex-col gap-space-xs">
+        <div class="flex items-center gap-space-sm text-on-surface min-w-0">
+          <span class="material-symbols-outlined text-on-surface-variant text-[20px]">desktop_windows</span>
+          <span id="pc-name" class="text-headline-sm tracking-tight truncate"></span>
+        </div>
+        <p id="state-text" class="text-body-sm text-on-surface-variant"></p>
+        <div id="address-row" class="hidden items-center justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 mt-space-xs">
+          <span id="pc-address" class="font-mono text-mono-md text-on-surface truncate select-text"></span>
+          <button id="copy-btn" type="button" class="inline-flex items-center gap-1 text-label-sm text-on-surface-variant hover:text-primary transition-colors duration-150 shrink-0">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span>
+            <span id="copy-label" data-i18n="copy">Копіювати</span>
+          </button>
+        </div>
+        <p id="not-paired" class="hidden text-body-sm text-on-surface-variant mt-space-xs"></p>
+      </div>
+
+      <button id="tunnel-toggle-btn" type="button" class="w-full font-medium text-title-md py-3 px-space-md rounded-xl border transition-colors duration-150 flex items-center justify-center gap-space-sm">
+        <span id="tunnel-toggle-icon" class="material-symbols-outlined text-[20px]">link</span>
+        <span id="tunnel-toggle-text"></span>
+      </button>
+    </section>
+
+    <!-- Телеметрія трафіку -->
+    <section id="traffic-card" class="hidden card-in bg-surface-container border border-outline-variant rounded-xl p-space-md soft-shadow flex-col gap-space-sm">
+      <div class="flex items-center justify-between">
+        <h2 class="text-label-md text-on-surface-variant" data-i18n="traffic_title">Телеметрія трафіку</h2>
+        <span class="material-symbols-outlined text-on-surface-variant text-[18px]">monitoring</span>
+      </div>
+      <div class="grid grid-cols-3 gap-space-sm">
+        <div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+          <span class="text-label-sm text-on-surface-variant" data-i18n="traffic_active">Активні з'єднання</span>
+          <span id="traffic-active" class="font-mono text-mono-md text-on-surface font-medium">0</span>
+        </div>
+        <div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+          <span class="text-label-sm text-on-surface-variant" data-i18n="traffic_sent">Надіслано</span>
+          <span id="traffic-up" class="font-mono text-mono-md text-on-surface font-medium">0 B</span>
+        </div>
+        <div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+          <span class="text-label-sm text-on-surface-variant" data-i18n="traffic_received">Отримано</span>
+          <span id="traffic-down" class="font-mono text-mono-md text-on-surface font-medium">0 B</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Перевірка adb на телефоні -->
+    <section class="card-in bg-surface-container border border-outline-variant rounded-xl px-space-md py-3 flex items-center justify-between gap-space-sm">
+      <div class="flex items-center gap-space-sm min-w-0">
+        <span id="adb-dot" class="w-2.5 h-2.5 rounded-full shrink-0 bg-outline"></span>
+        <span id="adb-text" class="text-body-sm text-on-surface"></span>
+      </div>
+      <span id="adb-icon" class="material-symbols-outlined text-[20px] shrink-0 text-on-surface-variant">sync</span>
+    </section>
+
+    <!-- Спарювання посиланням -->
+    <section class="card-in bg-surface-container border border-outline-variant rounded-xl p-space-md soft-shadow flex flex-col gap-space-md">
+      <div class="flex items-center justify-between">
+        <h2 class="text-title-md text-on-surface" data-i18n="pair_title">Спарювання посиланням</h2>
+        <span class="material-symbols-outlined text-on-surface-variant text-[20px]">add_link</span>
+      </div>
+      <div class="flex items-center gap-space-sm text-label-sm">
+        <div id="pair-step-1" class="flex items-center gap-1.5">
+          <span class="step-num w-5 h-5 rounded-full border flex items-center justify-center font-mono text-mono-sm">1</span>
+          <span data-i18n="pair_step1">Вставте посилання</span>
+        </div>
+        <span class="material-symbols-outlined text-on-surface-variant text-[16px]">arrow_forward</span>
+        <div id="pair-step-2" class="flex items-center gap-1.5">
+          <span class="step-num w-5 h-5 rounded-full border flex items-center justify-center font-mono text-mono-sm">2</span>
+          <span data-i18n="pair_step2">Зберегти</span>
+        </div>
+      </div>
+      <div class="flex gap-space-sm">
+        <input id="pair-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="scrcpywifi://pair?…"
+               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+        <button id="save-pair-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="save">Зберегти</button>
+      </div>
+    </section>
+
+    <!-- Робота у фоні -->
+    <button id="battery-btn" type="button" class="hidden card-in w-full bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-space-md py-3 items-center justify-between transition-colors duration-150">
+      <span class="flex items-center gap-space-sm">
+        <span class="material-symbols-outlined text-secondary text-[20px]">battery_saver</span>
+        <span class="text-body-md" data-i18n="battery">Дозволити роботу у фоні</span>
+      </span>
+      <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
+    </button>
+
+    <!-- Як користуватись -->
+    <section class="card-in bg-surface-container-low border border-outline-variant rounded-xl p-space-md flex items-start gap-space-sm">
+      <span class="material-symbols-outlined text-tertiary text-[20px] shrink-0 mt-0.5">info</span>
+      <div class="flex flex-col gap-1">
+        <h3 class="text-label-md text-on-surface" data-i18n="how_to_title">Як користуватись</h3>
+        <p class="text-body-sm text-on-surface-variant" data-i18n="how_to"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="w-full bg-surface-container-low border-t border-outline-variant mt-auto">
+    <div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md py-space-xs">
+      <span class="text-label-sm text-on-surface-variant">Virtual USB Cable • scrcpy-wifi-module</span>
+      <span class="text-label-sm text-primary">ADB Wi-Fi</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

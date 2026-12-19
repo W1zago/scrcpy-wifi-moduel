@@ -9,178 +9,154 @@
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="tailwind.css">
   <link rel="stylesheet" href="styles.css">
-  <style>
-    body {
-      user-select: none;
-      -webkit-user-select: none;
-      background-color: #0b0b13;
-    }
-  </style>
 </head>
-<body class="w-screen h-screen overflow-hidden text-white font-sans antialiased bg-app selection:bg-accent selection:text-white m-0 p-0 flex flex-col">
+<body class="dot-grid-canvas w-screen h-screen overflow-hidden m-0 p-0 text-on-background font-sans text-body-md antialiased select-none selection:bg-primary-container selection:text-on-primary-container">
 
-  <!-- Desktop Frameless Window Container (700 x 600) -->
-  <div class="relative w-full h-full bg-app flex flex-col overflow-hidden border border-bordercol">
+  <!-- Frameless Electron Window (700 x 600) -->
+  <div class="relative w-full h-full bg-surface border border-outline-variant flex flex-col overflow-hidden">
 
     <!-- Titlebar (Draggable Chrome) -->
-    <header class="h-10 px-3 bg-app border-b border-bordercol-subtle flex items-center justify-between shrink-0 select-none titlebar-drag">
-      <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-accent text-[18px]">cable</span>
-        <span class="text-xs font-semibold tracking-wide text-white">Virtual USB Cable</span>
-        <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/10 text-success border border-emerald-500/20 flex items-center gap-1">
-          <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse"></span>
-          ONLINE
-        </span>
+    <header class="titlebar-drag bg-surface-container border-b border-outline-variant flex justify-between items-center w-full px-space-md py-space-sm shrink-0">
+      <div class="flex items-center gap-space-sm min-w-0">
+        <span class="material-symbols-outlined text-primary text-[18px]">usb</span>
+        <span class="text-title-md font-bold tracking-tight text-on-surface">Virtual USB Cable</span>
+        <span class="px-space-sm py-[2px] rounded-full bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface-variant">scrcpy-wifi-module</span>
       </div>
-
-      <!-- Windows-style Window Controls -->
-      <div class="flex items-center -mr-1 no-drag">
-        <button id="btn-minimize" class="w-9 h-7 flex items-center justify-center text-dim hover:text-white hover:bg-white/5 transition-colors" title="Згорнути">
-          <span class="material-symbols-outlined text-[15px]">remove</span>
+      <div class="flex items-center gap-space-xs">
+        <button id="btn-minimize" type="button" aria-label="Згорнути" title="Згорнути" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150">
+          <span class="material-symbols-outlined text-[16px]">remove</span>
         </button>
-        <button id="btn-maximize" class="w-9 h-7 flex items-center justify-center text-dim hover:text-white hover:bg-white/5 transition-colors" title="Розгорнути">
-          <span class="material-symbols-outlined text-[13px]">crop_square</span>
+        <button id="btn-maximize" type="button" aria-label="Розгорнути" title="Розгорнути" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150">
+          <span class="material-symbols-outlined text-[14px]">crop_square</span>
         </button>
-        <button id="btn-close" class="w-9 h-7 flex items-center justify-center text-dim hover:text-white hover:bg-danger/80 transition-colors" title="Закрити">
-          <span class="material-symbols-outlined text-[15px]">close</span>
+        <button id="btn-close" type="button" aria-label="Закрити" title="Закрити" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container transition-colors duration-150">
+          <span class="material-symbols-outlined text-[16px]">close</span>
         </button>
       </div>
     </header>
 
-    <!-- Scanning & Status Bar -->
-    <div class="px-5 pt-3 pb-2.5 bg-app shrink-0">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="material-symbols-outlined text-accent text-[18px]">search</span>
-          <span class="text-[13px] font-medium text-white truncate" id="scan-status-text">Пошук телефонів у локальній мережі...</span>
-        </div>
-        <button id="rescan-btn" class="no-drag px-2.5 py-1 rounded-md bg-card hover:bg-card-hover border border-bordercol text-dim hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors active:scale-95 shrink-0" title="Оновити список">
-          <span class="material-symbols-outlined text-[15px] transition-transform duration-500" id="rescan-icon">refresh</span>
-          <span>Оновити</span>
-        </button>
-      </div>
-      <!-- Minimal Animated Scan Progress Line -->
-      <div class="w-full h-0.5 bg-bordercol-subtle rounded-full overflow-hidden mt-2.5">
-        <div class="w-1/3 h-full bg-accent rounded-full animate-scan-line" id="scan-progress-bar"></div>
-      </div>
-    </div>
+    <!-- Main Scrollable Workspace -->
+    <main class="flex-1 overflow-y-auto custom-scrollbar p-space-md flex flex-col gap-space-md">
 
-    <!-- Scrollable Content Area -->
-    <main class="flex-1 px-5 py-2.5 overflow-y-auto custom-scrollbar flex flex-col gap-3">
-      <!-- Помилка, що не зникає сама (на відміну від тосту): причина + що робити -->
-      <div id="error-banner" class="hidden rounded-lg border border-danger/40 bg-danger/10 p-3 items-start gap-2.5" role="alert">
-        <span class="material-symbols-outlined text-danger text-[18px] shrink-0">error</span>
-        <div class="flex-1 min-w-0">
-          <div id="error-title" class="text-xs font-semibold text-white">Не вдалося підключитись</div>
-          <div id="error-text" class="text-xs text-dim mt-0.5 break-words"></div>
+      <!-- Scanning Bar -->
+      <section class="bg-surface-container-low border border-outline-variant rounded-xl py-space-sm px-space-md flex flex-col gap-space-xs">
+        <div class="flex items-center justify-between gap-space-sm">
+          <div class="flex items-center gap-space-sm min-w-0">
+            <span id="scan-spinner" class="material-symbols-outlined text-tertiary text-[16px] animate-spin">sync</span>
+            <span id="scan-status-text" class="text-body-sm text-on-surface truncate">Шукаю пристрої…</span>
+          </div>
+          <button id="rescan-btn" type="button" title="Оновити список" class="px-space-sm py-1 rounded-lg bg-surface-container-high border border-outline-variant text-label-md text-on-surface hover:bg-surface-variant transition-colors duration-150 flex items-center gap-1 shrink-0">
+            <span id="rescan-icon" class="material-symbols-outlined text-[14px] transition-transform duration-500">refresh</span>
+            <span>Пересканувати</span>
+          </button>
         </div>
-        <button id="error-close" class="no-drag text-dim hover:text-white shrink-0" title="Закрити">
+        <div class="w-full h-[2px] bg-surface-container-highest rounded-full overflow-hidden">
+          <div id="scan-progress-bar" class="h-full w-1/3 bg-tertiary-container rounded-full animate-scan-line"></div>
+        </div>
+      </section>
+
+      <!-- Помилка, що не зникає сама (на відміну від тосту): причина + що робити -->
+      <div id="error-banner" class="hidden rounded-xl border border-error/30 bg-error-container/20 px-space-md py-space-sm items-start gap-space-sm" role="alert">
+        <span class="material-symbols-outlined text-error text-[18px] shrink-0">error</span>
+        <div class="flex-1 min-w-0">
+          <div id="error-title" class="text-label-md text-on-surface">Не вдалося підключитись</div>
+          <div id="error-text" class="text-body-sm text-on-surface-variant mt-0.5 break-words select-text"></div>
+        </div>
+        <button id="error-close" type="button" title="Закрити" class="text-on-surface-variant hover:text-on-surface shrink-0">
           <span class="material-symbols-outlined text-[16px]">close</span>
         </button>
       </div>
 
       <!-- Недавні пристрої: підключення в один клік -->
-      <div id="recent-section" class="hidden flex-col gap-2">
-        <div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-dim px-0.5 pt-1">
-          <span>Недавні</span>
+      <section id="recent-section" class="hidden flex-col gap-space-xs">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-label-md text-on-surface-variant">Недавні пристрої</h2>
         </div>
-        <div id="recent-list" class="flex flex-col gap-2"></div>
-      </div>
+        <div id="recent-list" class="flex flex-col gap-space-sm"></div>
+      </section>
 
-      <!-- Section Label -->
-      <div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-dim px-0.5 pt-1">
-        <span id="device-count-label">Знайдені пристрої (0)</span>
-        <label class="flex items-center gap-1.5 normal-case tracking-normal" title="Якість відео scrcpy. Авто — за пінгом до телефону.">
-          <span class="material-symbols-outlined text-[14px]">tune</span>
-          <select id="quality-select" class="no-drag h-6 pl-1.5 pr-6 py-0 rounded bg-card border border-bordercol text-white text-[11px] font-sans focus:outline-none focus:border-accent focus:ring-0">
-            <option value="auto">Якість: авто</option>
-            <option value="high">Висока</option>
-            <option value="medium">Баланс</option>
-            <option value="low">Швидкість</option>
-          </select>
-        </label>
-      </div>
-
-      <!-- Показати/сховати непідписані (живі IP без даних ADB) -->
-      <button id="toggle-unsigned-btn" class="hidden no-drag w-full px-2.5 py-1.5 rounded-md bg-card hover:bg-card-hover border border-dashed border-bordercol text-dim hover:text-white text-[11px] font-medium items-center justify-center gap-1.5 transition-colors active:scale-[0.99]">
-        <span class="material-symbols-outlined text-[14px]" id="toggle-unsigned-icon">visibility</span>
-        <span id="toggle-unsigned-text">Показати непідписані пристрої</span>
-      </button>
-
-      <!-- Dynamic Device List Container -->
-      <div id="device-list" class="flex flex-col gap-3">
-        <!-- Devices rendered dynamically via renderer.js -->
-      </div>
-
-      <!-- Empty state placeholder -->
-      <div id="no-devices-msg" class="py-8 flex flex-col items-center justify-center text-dim text-xs gap-2">
-        <span class="material-symbols-outlined text-3xl text-dim/30">phonelink_ring</span>
-        <span id="no-devices-text">Шукаю доступні пристрої у Wi-Fi мережі...</span>
-      </div>
-
-      <!-- Manual Entry Section (+ Вручну) -->
-      <div class="device-card-lift bg-card rounded-lg border border-bordercol overflow-hidden">
-        <button id="btn-toggle-manual" class="w-full p-3 flex items-center justify-between text-left hover:bg-white/[0.02] transition-colors">
-          <div class="flex items-center gap-2 text-xs font-medium text-white">
-            <span class="material-symbols-outlined text-dim text-[16px]">add_circle_outline</span>
-            <span>Вручну (IP / Порт / Код)</span>
-          </div>
-          <span class="material-symbols-outlined text-dim text-[18px] transition-transform duration-200" id="manual-chevron">expand_more</span>
-        </button>
-        <div class="max-h-0 overflow-hidden transition-all duration-200 ease-out bg-app/50 border-t border-transparent" id="manual-drawer">
-          <div class="p-3.5 flex flex-col gap-3">
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-[10px] font-mono uppercase text-dim mb-1">IP-адреса</label>
-                <input id="manual-ip" class="w-full h-8 px-2.5 rounded bg-card border border-bordercol text-white font-mono text-xs focus:outline-none focus:border-accent" type="text" placeholder="192.168.1.100">
-              </div>
-              <div>
-                <label class="block text-[10px] font-mono uppercase text-dim mb-1">Порт</label>
-                <input id="manual-port" class="w-full h-8 px-2.5 rounded bg-card border border-bordercol text-white font-mono text-xs focus:outline-none focus:border-accent" type="text" value="5555">
-              </div>
-              <div>
-                <label class="block text-[10px] font-mono uppercase text-dim mb-1">Код (опц.)</label>
-                <input id="manual-code" class="w-full h-8 px-2.5 rounded bg-card border border-bordercol text-white font-mono text-xs focus:outline-none focus:border-accent text-center" placeholder="6 цифр" maxlength="6" type="text">
-              </div>
-            </div>
-            <div class="flex justify-end pt-0.5">
-              <button id="manual-connect-btn" class="h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-all active:scale-95 flex items-center gap-1">
-                <span class="material-symbols-outlined text-[14px]">link</span>
-                <span>Підключити</span>
-              </button>
-            </div>
+      <!-- Знайдені пристрої -->
+      <section class="flex flex-col gap-space-sm">
+        <div class="flex items-center justify-between gap-space-sm px-1">
+          <h2 id="device-count-label" class="text-label-md text-on-surface-variant">Знайдені пристрої</h2>
+          <div class="flex items-center gap-space-md">
+            <!-- Якість потоку -->
+            <label class="flex items-center gap-space-xs bg-surface-container border border-outline-variant rounded-lg pl-space-sm py-[3px]" title="Якість відео scrcpy. Авто — за пінгом до телефону.">
+              <span class="material-symbols-outlined text-[14px] text-on-surface-variant">tune</span>
+              <select id="quality-select" aria-label="Якість потоку" class="bg-transparent border-none py-0 pl-0 pr-7 text-label-md text-on-surface focus:ring-0 cursor-pointer">
+                <option class="bg-surface-container text-on-surface" value="auto">Якість: авто</option>
+                <option class="bg-surface-container text-on-surface" value="high">Висока</option>
+                <option class="bg-surface-container text-on-surface" value="medium">Баланс</option>
+                <option class="bg-surface-container text-on-surface" value="low">Швидкість</option>
+              </select>
+            </label>
+            <!-- Показати непідписані (живі IP без даних ADB) -->
+            <label id="toggle-unsigned-label" class="hidden items-center gap-space-xs cursor-pointer">
+              <input id="toggle-unsigned" type="checkbox" class="rounded border-outline-variant bg-surface-container-lowest text-primary-container focus:ring-0 focus:ring-offset-0 w-3.5 h-3.5">
+              <span id="toggle-unsigned-text" class="text-label-md text-on-surface-variant">Показати непідписані</span>
+            </label>
           </div>
         </div>
-      </div>
+
+        <div id="device-list" class="grid grid-cols-2 gap-space-sm"></div>
+
+        <!-- Empty state placeholder -->
+        <div id="no-devices-msg" class="py-space-lg flex flex-col items-center justify-center text-on-surface-variant text-body-sm gap-space-sm">
+          <span class="material-symbols-outlined text-3xl text-outline-variant">phonelink_ring</span>
+          <span id="no-devices-text">Шукаю доступні пристрої у Wi-Fi мережі…</span>
+        </div>
+      </section>
+
+      <!-- Ручне спарювання / підключення: IP → Порт → Код -->
+      <section id="manual-section" class="bg-surface-container border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-sm">
+        <div class="flex items-center justify-between">
+          <h2 class="text-label-md text-on-surface-variant">Ручне спарювання</h2>
+          <span class="text-label-sm text-on-surface-variant">Крок <span id="stepper-count">1</span> з 3</span>
+        </div>
+        <div class="grid grid-cols-3 gap-space-sm">
+          <div class="flex flex-col gap-1">
+            <label for="manual-ip" data-step="1" class="step-label flex items-center gap-1.5 text-label-sm">
+              <span class="step-num w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold">1</span>
+              <span>IP</span>
+            </label>
+            <input id="manual-ip" data-step="1" type="text" placeholder="192.168.1.100" class="step-input w-full rounded-lg bg-surface-container-high border border-outline-variant px-space-sm py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="manual-port" data-step="2" class="step-label flex items-center gap-1.5 text-label-sm">
+              <span class="step-num w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold">2</span>
+              <span>Порт</span>
+            </label>
+            <input id="manual-port" data-step="2" type="text" placeholder="5555" class="step-input w-full rounded-lg bg-surface-container-high border border-outline-variant px-space-sm py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="manual-code" data-step="3" class="step-label flex items-center gap-1.5 text-label-sm">
+              <span class="step-num w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold">3</span>
+              <span>Код <span class="text-outline">(опц.)</span></span>
+            </label>
+            <div class="flex gap-1.5">
+              <input id="manual-code" data-step="3" type="text" maxlength="6" placeholder="482910" class="step-input w-full rounded-lg bg-surface-container-high border border-outline-variant px-space-sm py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+              <button id="manual-connect-btn" type="button" title="Без коду — підключити, з кодом — спарувати" class="px-space-sm py-1.5 rounded-lg bg-surface-container-high border border-outline-variant text-label-md text-primary hover:bg-surface-variant transition-colors duration-150 shrink-0">ОК</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- Bottom Action Area -->
-    <footer class="h-9 px-5 bg-app/60 border-t border-bordercol-subtle flex items-center justify-between shrink-0 select-none text-[11px] font-mono text-dim">
-      <div class="flex items-center gap-2">
-        <span class="flex items-center gap-1.5 text-success">
-          <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse"></span>
-          <span>ADB Bridge</span>
-        </span>
-        <span class="text-bordercol">|</span>
-        <span class="text-dim/80" id="link-status">Авто-перепідключення</span>
+    <!-- Footer -->
+    <footer class="bg-surface-container-low border-t border-outline-variant flex justify-between items-center gap-space-md w-full px-space-md py-space-xs shrink-0">
+      <div class="flex items-center gap-space-sm min-w-0">
+        <span id="link-dot" class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
+        <span id="link-status" class="text-label-sm text-on-surface-variant truncate">ADB Wi-Fi • авто-перепідключення</span>
       </div>
-      <div class="flex items-center gap-3 text-dim/80">
-        <span class="flex items-center gap-1">
-          <span class="material-symbols-outlined text-[13px] text-accent-light">wifi</span>
-          <span>Wi-Fi Discovery</span>
-        </span>
-        <span class="text-bordercol">•</span>
-        <span id="footer-status">Готовий</span>
-      </div>
+      <span id="footer-status" class="text-label-sm text-on-surface-variant truncate">Сесія: готова</span>
     </footer>
 
-    <!-- Snappy Toast Feedback Notification -->
-    <div class="absolute bottom-16 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 z-50" id="toast">
-      <div class="px-3.5 py-1.5 rounded-md bg-card border border-bordercol text-white text-xs font-medium shadow-xl flex items-center gap-2">
+    <!-- Toast -->
+    <div id="toast" class="absolute bottom-12 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 z-50">
+      <div class="px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2">
         <span id="toast-text">Сповіщення</span>
       </div>
     </div>
-
   </div>
 
   <script src="renderer.js"></script>

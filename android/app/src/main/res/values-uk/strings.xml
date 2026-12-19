@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="connect">Підключити</string>
-    <string name="disconnect">Відключити</string>
+    <string name="connect">Підключити тунель</string>
+    <string name="disconnect">Відключити тунель</string>
     <string name="not_paired">Не спарено. Підключіть телефон до ПК (USB або та сама Wi-Fi) і запустіть START.bat remote-pair, або вставте посилання спарювання нижче.</string>
     <string name="paired_with">Спарено з ПК: %1$s</string>
     <string name="pc_addresses">Адреси ПК: %1$s (порт %2$d)</string>
@@ -13,11 +13,28 @@
     <string name="adbd_ok">adb на телефоні: готовий (порт %1$d)</string>
     <string name="adbd_missing">adb на телефоні НЕ слухає порт %1$d. Після кожного перезавантаження підключіть телефон до ПК і запустіть START.bat remote-pair.</string>
     <string name="traffic">Активних: %1$d · надіслано %2$s · отримано %3$s</string>
-    <string name="how_to">На ПК запустіть START.bat remote, потім натисніть «Підключити» тут. Працює з будь-якої мережі, зокрема з мобільного інтернету.</string>
+    <string name="how_to">На ПК запустіть START.bat remote, потім натисніть «Підключити тунель» тут. Працює з будь-якої мережі, зокрема з мобільного інтернету.</string>
     <string name="battery">Дозволити роботу у фоні</string>
-    <string name="save_link">Зберегти посилання</string>
+    <string name="save_link">Зберегти</string>
     <string name="link_saved">Спарено з %1$s</string>
     <string name="link_invalid">Це не посилання спарювання: %1$s</string>
     <string name="notif_channel">Тунель</string>
     <string name="notif_stop">Зупинити</string>
+    <!-- Екран на WebView (assets/web) -->
+    <string name="ui_subtitle">Android тунель</string>
+    <string name="not_paired_title">Не спарено</string>
+    <string name="pill_connected">ПІДКЛЮЧЕНО</string>
+    <string name="pill_connecting">ПІДКЛЮЧЕННЯ</string>
+    <string name="pill_retrying">ПОВТОР</string>
+    <string name="pill_stopped">ВИМКНЕНО</string>
+    <string name="traffic_title">Телеметрія трафіку</string>
+    <string name="traffic_active">Активні з\'єднання</string>
+    <string name="traffic_sent">Надіслано</string>
+    <string name="traffic_received">Отримано</string>
+    <string name="pair_title">Спарювання посиланням</string>
+    <string name="pair_step1">Вставте посилання</string>
+    <string name="pair_step2">Зберегти</string>
+    <string name="copy">Копіювати</string>
+    <string name="copied">Скопійовано</string>
+    <string name="how_to_title">Як користуватись</string>
 </resources>

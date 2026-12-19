@@ -1,0 +1,34 @@
+/* Ті самі правила теми «Quiet Teal», що й ui/renderer/styles.css на ПК */
+.dot-grid-canvas {
+  background-color: #101417;
+  background-image: radial-gradient(#2a3339 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.soft-shadow {
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.card-in {
+  animation: card-in 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-in,
+  .animate-spin {
+    animation: none !important;
+  }
+}

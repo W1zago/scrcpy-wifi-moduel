@@ -7,7 +7,6 @@
 
   // Стан застосунку
   let devices = [];
-  const openPairDrawers = new Set();
   let toastTimeout = null;
   // Непідписані (живі IP без даних ADB) сховані, поки юзер не попросить
   let showUnsigned = false;
@@ -78,25 +77,20 @@
     list.innerHTML = recent.map((raw) => {
       const d = escapeDevice(raw);
       return `
-        <div class="device-card-lift bg-card rounded-lg border border-bordercol px-3.5 py-2.5 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-accent-light flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-[18px]">history</span>
+        <div class="card-in bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex items-center justify-between gap-space-sm">
+          <div class="flex items-center gap-space-sm min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
+              <span class="material-symbols-outlined text-[18px]">smartphone</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="text-sm font-semibold text-white truncate">${d.name || 'Android Device'}</span>
-              <span class="text-xs font-mono text-dim">${d.ip}:${d.port} <span class="font-sans">• ${escapeHtml(timeAgo(raw.last_connected))}</span></span>
+              <span class="text-body-md font-medium text-on-surface truncate">${d.name || 'Android Device'}</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant truncate">${d.ip}:${d.port} <span class="font-sans text-label-sm">• ${escapeHtml(timeAgo(raw.last_connected))}</span></span>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button class="forget-btn no-drag w-8 h-8 rounded-md text-dim hover:text-white hover:bg-white/5 flex items-center justify-center" title="Забути пристрій" data-ip="${d.ip}">
-              <span class="material-symbols-outlined text-[16px]">delete</span>
-            </button>
-            <button class="recent-connect-btn no-drag h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95"
-                    data-ip="${d.ip}" data-port="${d.port}">
-              <span>Підключити</span>
-              <span class="material-symbols-outlined text-[15px]">bolt</span>
-            </button>
+          <div class="flex items-center gap-space-xs shrink-0">
+            <button class="forget-btn px-space-sm py-1 rounded-lg text-label-md text-error hover:bg-error-container/20 transition-colors duration-150" title="Забути пристрій" data-ip="${d.ip}">Забути</button>
+            <button class="recent-connect-btn px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-container text-label-md font-medium hover:bg-primary transition-colors duration-150"
+                    data-ip="${d.ip}" data-port="${d.port}">Підключити</button>
           </div>
         </div>`;
     }).join('');
@@ -126,8 +120,8 @@
 
     toastText.textContent = text;
     toast.firstElementChild.className = isError
-      ? 'px-3.5 py-1.5 rounded-md bg-card border border-danger/50 text-red-300 text-xs font-medium shadow-xl flex items-center gap-2'
-      : 'px-3.5 py-1.5 rounded-md bg-card border border-bordercol text-white text-xs font-medium shadow-xl flex items-center gap-2';
+      ? 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-error/40 text-error text-label-md flex items-center gap-2'
+      : 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2';
 
     toast.classList.remove('opacity-0', 'translate-y-2');
     toast.classList.add('opacity-100', 'translate-y-0');
@@ -155,159 +149,117 @@
   }
 
   // Рендеринг списку пристроїв
+  // Анімація появи — лише для нових карток, а не для всього списку при кожній події
+  const seenCards = new Set();
+  const CARD_BASE = 'bg-surface-container border border-outline-variant rounded-xl p-space-md flex flex-col justify-between gap-space-sm min-w-0';
+  const BTN_PRIMARY = 'px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-container text-label-md font-medium hover:bg-primary transition-colors duration-150 shrink-0';
+  const BTN_GHOST = 'px-space-md py-1.5 rounded-lg bg-surface-container-high border border-outline-variant text-on-surface text-label-md hover:bg-surface-variant transition-colors duration-150 shrink-0';
+
+  function cardHead(iconClass, icon, title, subtitle, titleMono = false) {
+    return `
+      <div class="flex items-center gap-space-sm min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 ${iconClass}">
+          <span class="material-symbols-outlined text-[20px]">${icon}</span>
+        </div>
+        <div class="flex flex-col min-w-0">
+          <span class="text-body-md font-medium text-on-surface truncate ${titleMono ? 'font-mono' : ''}">${title}</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant truncate">${subtitle}</span>
+        </div>
+      </div>`;
+  }
+
+  function pill(kind, text) {
+    const styles = {
+      primary: 'bg-primary-container/15 border-primary/30 text-primary',
+      secondary: 'bg-secondary-container/30 border-secondary/30 text-secondary',
+      neutral: 'bg-surface-container-high border-outline-variant text-on-surface-variant'
+    };
+    return `<span class="inline-flex items-center gap-1 px-space-sm py-[2px] rounded-full border text-label-sm truncate ${styles[kind]}">${text}</span>`;
+  }
+
   function renderDeviceList() {
     const container = document.getElementById('device-list');
     const noDevicesMsg = document.getElementById('no-devices-msg');
     const countLabel = document.getElementById('device-count-label');
-    const toggleBtn = document.getElementById('toggle-unsigned-btn');
+    const toggleLabel = document.getElementById('toggle-unsigned-label');
+    const toggleBox = document.getElementById('toggle-unsigned');
     const toggleText = document.getElementById('toggle-unsigned-text');
-    const toggleIcon = document.getElementById('toggle-unsigned-icon');
 
     const signed = devices.filter(d => d.kind !== 'net');
     const unsigned = devices.filter(d => d.kind === 'net');
     const visible = showUnsigned ? devices : signed;
 
     if (countLabel) {
-      countLabel.textContent = `Знайдені пристрої (${signed.length})`;
+      countLabel.textContent = signed.length ? `Знайдені пристрої (${signed.length})` : 'Знайдені пристрої';
     }
 
-    // Кнопка "Показати непідписані" — тільки коли такі є
-    if (toggleBtn) {
+    // Перемикач "Показати непідписані" — тільки коли такі є
+    if (toggleLabel) {
       if (unsigned.length > 0) {
-        toggleBtn.classList.remove('hidden');
-        toggleBtn.classList.add('flex');
-        if (toggleText) {
-          toggleText.textContent = showUnsigned
-            ? `Сховати непідписані (${unsigned.length})`
-            : `Показати непідписані пристрої (${unsigned.length})`;
-        }
-        if (toggleIcon) toggleIcon.textContent = showUnsigned ? 'visibility_off' : 'visibility';
+        toggleLabel.classList.remove('hidden');
+        toggleLabel.classList.add('flex');
+        if (toggleText) toggleText.textContent = `Показати непідписані (${unsigned.length})`;
       } else {
-        toggleBtn.classList.add('hidden');
-        toggleBtn.classList.remove('flex');
+        toggleLabel.classList.add('hidden');
+        toggleLabel.classList.remove('flex');
         showUnsigned = false;
       }
+      if (toggleBox) toggleBox.checked = showUnsigned;
     }
 
     if (visible.length === 0) {
       if (noDevicesMsg) noDevicesMsg.classList.remove('hidden');
-      if (container) container.innerHTML = '';
+      if (container) {
+        container.innerHTML = '';
+        container.classList.add('hidden');
+      }
       return;
     }
 
     if (noDevicesMsg) noDevicesMsg.classList.add('hidden');
+    container.classList.remove('hidden');
 
-    container.innerHTML = visible.map((rawDevice, index) => {
+    container.innerHTML = visible.map((rawDevice) => {
       // name/ip/port приходять з мережі (mDNS) — екрануємо перед вставкою в innerHTML
       const device = escapeDevice(rawDevice);
-      const isPairing = device.kind === 'pair';
-      const drawerOpen = openPairDrawers.has(index);
+      const name = device.name || 'Android Device';
+      const key = `${rawDevice.kind}|${rawDevice.ip}|${rawDevice.port}`;
+      const CARD = `${seenCards.has(key) ? '' : 'card-in '}${CARD_BASE}`;
+      seenCards.add(key);
 
       if (device.kind === 'net') {
         return `
-        <div class="device-card-lift bg-card rounded-lg border border-bordercol p-3.5 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-lg bg-white/5 border border-bordercol text-dim flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-[20px]">lan</span>
+          <div class="${CARD}">
+            ${cardHead('text-on-surface-variant', 'lan', device.ip, 'порт невідомий', true)}
+            <div class="flex items-center justify-between gap-space-sm pt-1">
+              ${pill('neutral', 'Знайдемо самі (~15с)')}
+              <button class="probe-btn ${BTN_GHOST}" data-ip="${device.ip}">Знайти порти</button>
             </div>
-            <div class="flex flex-col min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold text-white truncate font-mono">${device.ip}</span>
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-white/5 text-dim border border-bordercol">IP</span>
-              </div>
-              <div class="flex items-center gap-2 text-xs text-dim mt-0.5 font-sans">
-                <span>Порт невідомий — знайдемо самі (~15с)</span>
-              </div>
-            </div>
-          </div>
-          <button class="probe-btn no-drag h-8 px-3 rounded-md bg-white/5 hover:bg-white/10 border border-bordercol text-white text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
-                  data-ip="${device.ip}">
-            <span>Знайти порти</span>
-            <span class="material-symbols-outlined text-[15px]">radar</span>
-          </button>
-        </div>
-      `;
+          </div>`;
       }
 
-      if (isPairing) {
+      if (device.kind === 'pair') {
         return `
-          <div class="device-card-lift bg-card rounded-lg border border-bordercol flex flex-col overflow-hidden">
-            <div class="p-3.5 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-accent-light flex items-center justify-center shrink-0">
-                  <span class="material-symbols-outlined text-[20px]">pin</span>
-                </div>
-                <div class="flex flex-col min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-sm font-semibold text-white truncate">${device.name || 'Android Device'}</span>
-                    <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/20">Парування</span>
-                  </div>
-                  <div class="flex items-center gap-2 text-xs font-mono text-dim mt-0.5">
-                    <span>${device.ip}:${device.port}</span>
-                    <span>•</span>
-                    <span class="text-dim font-sans">Потрібен код підключення</span>
-                  </div>
-                </div>
-              </div>
-              <button class="toggle-pair-btn no-drag h-8 px-2.5 rounded-md bg-white/5 hover:bg-white/10 border border-bordercol text-white text-xs font-medium flex items-center gap-1 transition-colors active:scale-95 shrink-0" data-index="${index}">
-                <span>Код</span>
-                <span class="material-symbols-outlined text-[16px] transition-transform duration-200 ${drawerOpen ? 'rotate-180' : ''}">expand_more</span>
-              </button>
+          <div class="${CARD}">
+            ${cardHead('text-secondary', 'smartphone', name, `${device.ip}:${device.port}`)}
+            <div class="flex items-center justify-between gap-space-sm pt-1">
+              ${pill('secondary', 'Спарювання')}
+              <button class="code-btn ${BTN_GHOST}" title="Ввести 6-значний код із «Бездротового налагодження»"
+                      data-ip="${device.ip}" data-port="${device.port}">Код</button>
             </div>
-
-            <div class="overflow-hidden transition-all duration-200 ease-out bg-app/60 border-t ${drawerOpen ? 'max-h-40 border-bordercol-subtle' : 'max-h-0 border-transparent'}">
-              <div class="p-3.5 flex flex-col gap-2.5">
-                <div class="flex items-center justify-between text-xs text-dim">
-                  <span>Введіть 6-значний код із «Бездротового налагодження»:</span>
-                  <span class="text-[11px] font-mono text-accent-light">порт: ${device.port}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <input class="pair-code-input no-drag flex-1 h-8 px-3 rounded-md bg-card border border-bordercol text-white font-mono text-xs tracking-widest focus:outline-none focus:border-accent text-center"
-                         maxlength="6" placeholder="000000" type="text" data-index="${index}">
-                  <button class="submit-pair-btn no-drag h-8 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-all active:scale-95 shrink-0 flex items-center gap-1"
-                          data-ip="${device.ip}" data-port="${device.port}" data-index="${index}">
-                    <span class="material-symbols-outlined text-[14px]">link</span>
-                    <span>Спарувати</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-
+          </div>`;
       }
 
       return `
-        <div class="device-card-lift bg-card rounded-lg border border-bordercol p-3.5 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-success flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-[20px]">smartphone</span>
-            </div>
-            <div class="flex flex-col min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold text-white truncate">${device.name || 'Android Device'}</span>
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-white/5 text-dim border border-bordercol">${device.kind === 'connect' ? 'Wi-Fi' : 'LAN'}</span>
-              </div>
-              <div class="flex items-center gap-2 text-xs font-mono text-dim mt-0.5">
-                <span>${device.ip}:${device.port}</span>
-                <span>•</span>
-                <span class="text-success flex items-center gap-1 font-sans">
-                  <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
-                  Online
-                </span>
-              </div>
-            </div>
+        <div class="${CARD}">
+          ${cardHead('text-primary', 'smartphone', name, `${device.ip}:${device.port}`)}
+          <div class="flex items-center justify-between gap-space-sm pt-1">
+            ${pill('primary', `● Online • ${device.kind === 'connect' ? 'Wi-Fi' : 'LAN'}`)}
+            <button class="connect-btn ${BTN_PRIMARY}" data-ip="${device.ip}" data-port="${device.port}">Підключити</button>
           </div>
-          <button class="connect-btn no-drag h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
-                  data-ip="${device.ip}" data-port="${device.port}">
-            <span>Підключити</span>
-            <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
-          </button>
-        </div>
-      `;
+        </div>`;
     }).join('');
 
-    // Обробники кнопок "Підключити"
     container.querySelectorAll('.connect-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const button = e.currentTarget;
@@ -315,45 +267,26 @@
       });
     });
 
-    // Обробники кнопок "Знайти порти" (живий хост без відомого порту:
+    // "Знайти порти" (живий хост без відомого порту:
     // шлемо порт 0 — бекенд підбере сам прощупом і перебором)
     container.querySelectorAll('.probe-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
-        const button = e.currentTarget;
-        const ip = button.dataset.ip;
+        const ip = e.currentTarget.dataset.ip;
         connectTo(ip, 0, `Шукаю порти на ${ip}... (до ~20с)`);
       });
     });
 
-    // Обробники кнопок розгортання панелі парування
-    container.querySelectorAll('.toggle-pair-btn').forEach(btn => {
+    // "Код": заповнюємо ручне спарювання і ставимо курсор на код
+    container.querySelectorAll('.code-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
-        const index = parseInt(e.currentTarget.dataset.index, 10);
-        if (openPairDrawers.has(index)) {
-          openPairDrawers.delete(index);
-        } else {
-          openPairDrawers.add(index);
-        }
-        renderDeviceList();
-      });
-    });
-
-    // Обробники кнопок "Спарувати"
-    container.querySelectorAll('.submit-pair-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const button = e.currentTarget;
-        const index = button.dataset.index;
-        const ip = button.dataset.ip;
-        const port = parseInt(button.dataset.port, 10);
-        const input = container.querySelector(`.pair-code-input[data-index="${index}"]`);
-        const code = input ? input.value.trim() : '';
-
-        if (!code || code.length < 6) {
-          showToast('Введіть 6-значний код з екрану', true);
-          return;
-        }
-
-        pairWith(ip, port, code);
+        const { ip, port } = e.currentTarget.dataset;
+        document.getElementById('manual-ip').value = ip;
+        document.getElementById('manual-port').value = port;
+        const code = document.getElementById('manual-code');
+        code.value = '';
+        document.getElementById('manual-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        code.focus();
+        showToast('Введіть 6-значний код із «Бездротового налагодження» на телефоні');
       });
     });
   }
@@ -387,8 +320,9 @@
 
     api.onScanProgress((data) => {
       const bar = document.getElementById('scan-progress-bar');
-      if (data && data.done && bar) {
-        bar.classList.remove('animate-scan-line');
+      if (data && data.done) {
+        if (bar) bar.classList.remove('animate-scan-line');
+        document.getElementById('scan-spinner')?.classList.remove('animate-spin');
       }
     });
 
@@ -396,7 +330,7 @@
       const statusEl = document.getElementById('scan-status-text');
       const footerStatus = document.getElementById('footer-status');
       if (statusEl) statusEl.textContent = text;
-      if (footerStatus) footerStatus.textContent = text;
+      if (footerStatus) footerStatus.textContent = `Сесія: ${text}`;
     });
 
     api.onConnectResult((result) => {
@@ -440,7 +374,13 @@
     if (api.onSession) {
       api.onSession((info) => {
         const el = document.getElementById('link-status');
+        const dot = document.getElementById('link-dot');
         if (!info) return;
+        if (dot) {
+          dot.className = 'w-2 h-2 rounded-full shrink-0 ' + ({
+            reconnecting: 'bg-secondary', reconnected: 'bg-primary', lost: 'bg-error'
+          }[info.state] || 'bg-primary');
+        }
         if (info.state === 'reconnecting') {
           if (el) el.textContent = `Перепідключення (${info.attempt || 1})...`;
           showToast(`Зв'язок з ${info.ip} обірвався — перепідключаюсь...`, true);
@@ -457,8 +397,8 @@
   }
 
   // Кнопка "Показати/Сховати непідписані"
-  document.getElementById('toggle-unsigned-btn')?.addEventListener('click', () => {
-    showUnsigned = !showUnsigned;
+  document.getElementById('toggle-unsigned')?.addEventListener('change', (e) => {
+    showUnsigned = e.currentTarget.checked;
     renderDeviceList();
   });
 
@@ -470,10 +410,10 @@
 
     if (icon) icon.classList.add('rotate-180');
     if (bar) bar.classList.add('animate-scan-line');
-    if (status) status.textContent = 'Оновлення списку пристроїв...';
+    document.getElementById('scan-spinner')?.classList.add('animate-spin');
+    if (status) status.textContent = 'Оновлення списку пристроїв…';
 
     devices = [];
-    openPairDrawers.clear();
     renderDeviceList();
 
     if (api) {
@@ -498,25 +438,28 @@
     if (api) api.closeWindow();
   });
 
-  // Кнопка розгортання ручного вводу
-  document.getElementById('btn-toggle-manual')?.addEventListener('click', () => {
-    const drawer = document.getElementById('manual-drawer');
-    const chevron = document.getElementById('manual-chevron');
-    if (!drawer || !chevron) return;
-
-    const isOpen = drawer.style.maxHeight && drawer.style.maxHeight !== '0px';
-    if (isOpen) {
-      drawer.style.maxHeight = '0px';
-      drawer.classList.add('border-transparent');
-      drawer.classList.remove('border-bordercol-subtle');
-      chevron.classList.remove('rotate-180');
-    } else {
-      drawer.style.maxHeight = drawer.scrollHeight + 'px';
-      drawer.classList.remove('border-transparent');
-      drawer.classList.add('border-bordercol-subtle');
-      chevron.classList.add('rotate-180');
-    }
+  // Ручне спарювання: підсвічуємо поточний крок (IP → Порт → Код)
+  function setStep(step) {
+    const counter = document.getElementById('stepper-count');
+    if (counter) counter.textContent = String(step);
+    document.querySelectorAll('#manual-section .step-label').forEach(label => {
+      const active = parseInt(label.dataset.step, 10) === step;
+      label.classList.toggle('text-primary', active);
+      label.classList.toggle('text-on-surface-variant', !active);
+      const num = label.querySelector('.step-num');
+      if (num) {
+        num.className = 'step-num w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ' +
+          (active ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-highest text-on-surface-variant');
+      }
+    });
+  }
+  document.querySelectorAll('#manual-section .step-input').forEach(input => {
+    input.addEventListener('focus', () => setStep(parseInt(input.dataset.step, 10)));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('manual-connect-btn')?.click();
+    });
   });
+  setStep(1);
 
   // Підключення вручну
   document.getElementById('manual-connect-btn')?.addEventListener('click', () => {
@@ -527,6 +470,7 @@
 
     if (!ip) {
       showToast('Вкажіть IP-адресу', true);
+      document.getElementById('manual-ip')?.focus();
       return;
     }
 

@@ -64,7 +64,7 @@ function createWindow() {
     frame: false,
     resizable: false,
     transparent: false,
-    backgroundColor: '#0b0b13',
+    backgroundColor: '#101417',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

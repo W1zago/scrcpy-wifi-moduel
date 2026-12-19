@@ -1,72 +1,83 @@
 ---
-name: CyberDeck Wireless Interface
+name: Quiet Teal
 colors:
-  surface: '#131318'
-  surface-dim: '#131318'
-  surface-bright: '#39383e'
-  surface-container-lowest: '#0e0e13'
-  surface-container-low: '#1b1b20'
-  surface-container: '#1f1f25'
-  surface-container-high: '#2a292f'
-  surface-container-highest: '#35343a'
-  on-surface: '#e4e1e9'
-  on-surface-variant: '#c7c4d7'
-  inverse-surface: '#e4e1e9'
-  inverse-on-surface: '#303036'
-  outline: '#908fa0'
-  outline-variant: '#464554'
-  surface-tint: '#c0c1ff'
-  primary: '#c0c1ff'
-  on-primary: '#1000a9'
-  primary-container: '#8083ff'
-  on-primary-container: '#0d0096'
-  inverse-primary: '#494bd6'
-  secondary: '#d0bcff'
-  on-secondary: '#3c0091'
-  secondary-container: '#571bc1'
-  on-secondary-container: '#c4abff'
-  tertiary: '#4ae176'
-  on-tertiary: '#003915'
-  tertiary-container: '#00a74b'
-  on-tertiary-container: '#003111'
+  surface: '#101417'
+  surface-dim: '#101417'
+  surface-bright: '#363a3d'
+  surface-container-lowest: '#0b0f12'
+  surface-container-low: '#181c1f'
+  surface-container: '#1c2023'
+  surface-container-high: '#262a2e'
+  surface-container-highest: '#313539'
+  on-surface: '#e0e3e7'
+  on-surface-variant: '#bec9c6'
+  inverse-surface: '#e0e3e7'
+  inverse-on-surface: '#2d3134'
+  outline: '#899391'
+  outline-variant: '#3f4947'
+  surface-tint: '#8dd3cb'
+  primary: '#8dd3cb'
+  on-primary: '#003733'
+  primary-container: '#5fa59d'
+  on-primary-container: '#003834'
+  inverse-primary: '#1c6962'
+  secondary: '#e8c084'
+  on-secondary: '#432c00'
+  secondary-container: '#5d4211'
+  on-secondary-container: '#d5af74'
+  tertiary: '#a7cbe7'
+  on-tertiary: '#0a344a'
+  tertiary-container: '#7a9db8'
+  on-tertiary-container: '#0b344b'
   error: '#ffb4ab'
   on-error: '#690005'
   error-container: '#93000a'
   on-error-container: '#ffdad6'
-  primary-fixed: '#e1e0ff'
-  primary-fixed-dim: '#c0c1ff'
-  on-primary-fixed: '#07006c'
-  on-primary-fixed-variant: '#2f2ebe'
-  secondary-fixed: '#e9ddff'
-  secondary-fixed-dim: '#d0bcff'
-  on-secondary-fixed: '#23005c'
-  on-secondary-fixed-variant: '#5516be'
-  tertiary-fixed: '#6bff8f'
-  tertiary-fixed-dim: '#4ae176'
-  on-tertiary-fixed: '#002109'
-  on-tertiary-fixed-variant: '#005321'
-  background: '#131318'
-  on-background: '#e4e1e9'
-  surface-variant: '#35343a'
+  primary-fixed: '#a8f0e7'
+  primary-fixed-dim: '#8dd3cb'
+  on-primary-fixed: '#00201d'
+  on-primary-fixed-variant: '#00504a'
+  secondary-fixed: '#ffdead'
+  secondary-fixed-dim: '#e8c084'
+  on-secondary-fixed: '#281900'
+  on-secondary-fixed-variant: '#5d4211'
+  tertiary-fixed: '#c9e6ff'
+  tertiary-fixed-dim: '#a7cbe7'
+  on-tertiary-fixed: '#001e2f'
+  on-tertiary-fixed-variant: '#264a62'
+  background: '#101417'
+  on-background: '#e0e3e7'
+  surface-variant: '#313539'
 typography:
   headline-lg:
     fontFamily: Inter
-    fontSize: 28px
-    fontWeight: '700'
-    lineHeight: 36px
+    fontSize: 32px
+    fontWeight: '600'
+    lineHeight: 40px
     letterSpacing: -0.02em
+  headline-lg-mobile:
+    fontFamily: Inter
+    fontSize: 24px
+    fontWeight: '600'
+    lineHeight: 32px
+    letterSpacing: -0.015em
   headline-md:
     fontFamily: Inter
-    fontSize: 22px
+    fontSize: 24px
     fontWeight: '600'
-    lineHeight: 28px
+    lineHeight: 32px
     letterSpacing: -0.015em
   headline-sm:
     fontFamily: Inter
     fontSize: 18px
     fontWeight: '600'
-    lineHeight: 24px
+    lineHeight: 26px
     letterSpacing: -0.01em
+  title-md:
+    fontFamily: Inter
+    fontSize: 16px
+    fontWeight: '500'
+    lineHeight: 24px
   body-lg:
     fontFamily: Inter
     fontSize: 15px
@@ -74,32 +85,36 @@ typography:
     lineHeight: 22px
   body-md:
     fontFamily: Inter
+    fontSize: 14px
+    fontWeight: '400'
+    lineHeight: 20px
+  body-sm:
+    fontFamily: Inter
     fontSize: 13px
     fontWeight: '400'
     lineHeight: 18px
-  body-sm:
+  label-md:
     fontFamily: Inter
+    fontSize: 12px
+    fontWeight: '500'
+    lineHeight: 16px
+    letterSpacing: 0.01em
+  label-sm:
+    fontFamily: Inter
+    fontSize: 11px
+    fontWeight: '500'
+    lineHeight: 14px
+    letterSpacing: 0.02em
+  mono-md:
+    fontFamily: JetBrains Mono
+    fontSize: 13px
+    fontWeight: '400'
+    lineHeight: 18px
+  mono-sm:
+    fontFamily: JetBrains Mono
     fontSize: 12px
     fontWeight: '400'
     lineHeight: 16px
-  label-lg:
-    fontFamily: JetBrains Mono
-    fontSize: 13px
-    fontWeight: '500'
-    lineHeight: 18px
-    letterSpacing: 0.02em
-  label-md:
-    fontFamily: JetBrains Mono
-    fontSize: 11px
-    fontWeight: '500'
-    lineHeight: 16px
-    letterSpacing: 0.04em
-  label-sm:
-    fontFamily: JetBrains Mono
-    fontSize: 10px
-    fontWeight: '600'
-    lineHeight: 14px
-    letterSpacing: 0.05em
 rounded:
   sm: 0.25rem
   DEFAULT: 0.5rem
@@ -109,107 +124,89 @@ rounded:
   full: 9999px
 spacing:
   gutter: 1rem
-  margin: 1.25rem
+  margin: 1.5rem
   space-xs: 0.25rem
   space-sm: 0.5rem
-  space-md: 0.75rem
-  space-lg: 1.25rem
+  space-md: 1rem
+  space-lg: 1.5rem
   space-xl: 2rem
 ---
 
 ## Brand & Style
 
-This design system establishes a high-performance, developer-first desktop aesthetic calibrated for low-latency hardware interaction and remote telemetry. Designed for a custom Electron/desktop context, the interface merges modern minimalism with subtle cyberpunk/futuristic engineering cues. It communicates speed, precision, and low-level control while feeling like a native, specialized hardware companion tool.
+This design system is built for a calm, muted, and professional developer tool UI. The target audience consists of engineers, infrastructure operators, and technical practitioners who spend extended hours monitoring systems, inspecting network traffic, and managing configurations. The interface should evoke quiet focus, clarity, and reliability—free from visual noise, aggressive contrast, or distracting ornamentation.
 
-### Design Principles
-- **Precision Telemetry:** Data density is balanced with breathing room. Metrics, ports, and addresses are presented with clinical clarity.
-- **Atmospheric Glow & Depth:** High-contrast dark field with selective indigo-to-purple luminescent accents mimicking reactive terminal LED states.
-- **Frameless Fluidity:** Borderless canvas leveraging custom window controls, unified headerbars, and floating micro-panels.
-- **Tactile Response:** Every toggle, port switch, and device pairing trigger produces an immediate, visible change in state via glow diffusion and perimeter highlights.
+The design style blends **Minimalism** with **Corporate / Modern** utility:
+- **Zero neon or glow effects:** Strictly no glowing box-shadows, no text-shadows, and zero purple hues.
+- **Tactile restraint:** Surfaces are differentiated through subtle tonal shifts in deep graphite, paired with crisp, low-contrast borders and a subtle dot-grid canvas (`#2A3339`) that grounds the workspace.
+- **Technical precision:** Clean sans-serif UI typography is paired with monospaced data formatting for IP addresses, ports, status codes, and traffic metrics.
 
 ## Colors
 
-The color system relies on a deep void baseline (`#0a0a0f`) to maximize the perceived luminance of functional status indicators and neon-infused interactive elements without inducing eye strain.
+The palette is anchored in deep graphite neutrals with muted, low-saturation accents to prevent eye strain during long sessions.
 
-### Palette Architecture
-- **Surfaces:**
-  - `bg-primary` (`#0a0a0f`): Core app canvas and base window background.
-  - `bg-secondary` (`#12121a`): Sidebar panels, utility docks, and secondary workspaces.
-  - `bg-elevated` (`#1a1a24`): Cards, popovers, context menus, and modal dialogs.
-  - `border-subtle` (`rgba(255, 255, 255, 0.08)`): Perimeter containment lines.
-  - `border-glow` (`rgba(99, 102, 241, 0.35)`): Highlighted state indicator for focused cards.
-- **Brand & Accents:**
-  - `accent-primary` (`#6366f1`): Active actions, primary CTAs, active connection rings.
-  - `accent-secondary` (`#8b5cf6`): Secondary action states, telemetry spikes, sub-routines.
-- **Functional Semantics:**
-  - `success` (`#22c55e`): Device connected, ADB online, handshake verified.
-  - `warning` (`#f59e0b`): High ping, dropped frames, degraded signal.
-  - `error` (`#ef4444`): Device disconnected, port conflict, unauthorized RSA key.
+- **Canvas & Surfaces:**
+  - `background`: `#111518` (Graphite) — primary application canvas, optionally layered with a subtle dot-grid pattern in `#2A3339`.
+  - `surface`: `#171C20` — primary card, panel, and sidebar surface.
+  - `surface-2`: `#1D2429` — elevated containers, hover states, and nested table headers.
+  - `border`: `#2A3339` — structural dividers, card outlines, and input borders.
+- **Typography:**
+  - `text`: `#DCE2E5` — primary readable copy and headings.
+  - `text-muted`: `#8C979E` — secondary labels, timestamps, and metadata.
+- **Brand & Interactive:**
+  - `primary`: `#5FA59D` — muted teal (capped around ~35% saturation) for primary actions and active states.
+  - `primary-strong`: `#4F8F88` — hover and pressed states for primary interactive elements.
+  - `on-primary`: `#0F1F1D` — high-contrast dark text placed on primary-filled buttons and badges.
+  - `accent`: `#C9A46A` — muted sand for secondary highlights, warnings, or key callouts.
+- **Semantic Status:**
+  - `success`: `#7BB38E` (Sage green) — healthy states, active connections, and successful operations.
+  - `danger`: `#CF7C74` (Terracotta) — errors, disconnections, and destructive actions.
+  - `info`: `#7A9DB8` (Slate blue) — informational notices and neutral system events.
 
 ## Typography
 
-The type system pairs **Inter** for clean, legible structural UI navigation with **JetBrains Mono** for machine-level readouts, IP:Port addresses, buffer latency, and ADB console commands.
+The typography system pairs **Inter** for all general UI, navigation, and prose with **JetBrains Mono** for technical telemetry.
 
-- Use **JetBrains Mono** exclusively for data that requires alignment: IP addresses, MAC addresses, bitrates, frame rates, memory footprints, and status pill counters.
-- Use **Inter** for titles, instructions, setting descriptions, and general button copy.
-- Enforce uppercase tracking on `label-sm` and `label-md` when used in micro-badges, hardware status pills, and column section headers.
+- **UI & Hierarchy (`Inter`):** Used for headings, body copy, form labels, and navigation. Weights are kept restrained (`400` Regular, `500` Medium, `600` SemiBold) with tight negative tracking on larger headlines for a compact, engineered feel.
+- **Technical Data (`JetBrains Mono`):** Strictly applied to IP addresses, port numbers, status codes, cryptographic hashes, and network traffic counters (`mono-md` and `mono-sm`). Tabular figures should be enabled where supported to keep numeric columns aligned.
 
 ## Layout & Spacing
 
-This design system uses a flexible grid optimized for desktop viewports spanning 960px to 1920px, with standard dual-pane configurations (fixed left navigation/device-drawer + fluid right telemetry/mirror stage).
+This design system uses a **12-column fluid grid** optimized for dense developer dashboards and inspector panels.
 
-- **Grid & Gutters:** Base layout flows on an 8pt structural rhythm with sub-4pt positioning for micro-indicators and icon-label alignments. Gutters are locked to `1rem` (16px) to maximize screen real estate within an Electron window frame.
-- **Frameless Window Bar:** The top bar requires an 8-column layout anchor with drag regions (`-webkit-app-region: drag`) across the empty margins, providing clean window control placements on the top right (or top left for macOS runtime).
-- **Reflow Behavior:** When resized below 1100px width, the secondary device log and telemetry panels collapse into tabbed segments beneath the primary device display card.
+- **Desktop (>= 1024px):** 12 columns with `1rem` (`16px`) gutters and `1.5rem` (`24px`) outer canvas margins. Sidebars and navigation rails remain fixed-width while main data tables and metric cards stretch fluidly.
+- **Tablet (640px – 1023px):** Collapses to an 8-column fluid grid with `1rem` gutters and `1.5rem` margins. Multi-column card rows reflow into 2-column pairs.
+- **Mobile (< 640px):** Collapses to a 4-column fluid grid with `0.75rem` gutters and `1rem` outer margins. Data-heavy panels stack vertically with horizontal scroll containers reserved for wide monospaced tables.
+- **Spacing Rhythm:** Component padding and element gaps strictly follow the `space-*` scale (`4px`, `8px`, `16px`, `24px`, `32px`) to maintain predictable alignment across dense views.
 
 ## Elevation & Depth
 
-Visual hierarchy is maintained through physical tonal tiering accented with luminescent glows rather than standard blurry black shadows.
+Hierarchy is established primarily through **tonal layers** and **low-contrast outlines**, with minimal use of shadow:
 
-1. **Base Layer (Level 0):** `#0a0a0f` — Flat, absorbing canvas.
-2. **Structural Panels (Level 1):** `#12121a` with a 1px border of `rgba(255, 255, 255, 0.05)`.
-3. **Floating Cards & Control Surfaces (Level 2):** `#1a1a24` with a 1px border of `rgba(255, 255, 255, 0.10)`.
-4. **Active/Connected State (Glow Elevation):** Elevated surfaces housing an active session exhibit a dual-layered perimeter glow:
-   - Outer glow: `box-shadow: 0 0 20px -3px rgba(99, 102, 241, 0.25), 0 0 8px -1px rgba(139, 92, 246, 0.3)`.
-   - Border state: 1px solid `rgba(99, 102, 241, 0.6)`.
-5. **Backdrop Blur:** Modal panels and floating drop-down drawers utilize `backdrop-filter: blur(16px)` over `rgba(18, 18, 26, 0.75)`.
+- **Tonal Layering:** The `#111518` graphite canvas sits at the base, topped by `#171C20` (`surface`) for primary cards and `#1D2429` (`surface-2`) for nested panels or interactive hover states.
+- **Low-Contrast Outlines:** Every elevated container uses a crisp `1px` border in `#2A3339` to separate surfaces cleanly without heavy visual weight.
+- **Soft Dark Shadows:** Floating elements (such as dropdown menus, popovers, and modals) use a single soft dark shadow: `0 8px 24px rgb(0 0 0 / 0.25)`. Glowing box-shadows and text-shadows are strictly prohibited.
 
 ## Shapes
 
-The geometric framework balances soft humanized ergonomics with sleek, technical silhouettes.
+The shape language balancesapproachable modern geometry with technical precision:
 
-- **Base Radius (0.5rem / 8px):** Applied to primary cards, action buttons, command inputs, and module cards.
-- **Large Radius (1rem / 16px):** Outer window corners (if running framed mode) and large contextual modal panels.
-- **Pill Radius (9999px):** Status badges, connection indicator rings, ADB trigger chips, and latency tags.
+- **Cards & Panels:** `16px` (`1rem`) border radius for primary containers, dashboard cards, and modals.
+- **Buttons & Inputs:** `12px` (`0.75rem`) border radius for all interactive controls, text fields, and select menus.
+- **Status Badges & Pills:** Full pill radius (`9999px`) for status indicators, tags, and compact metric chips.
 
 ## Components
 
-### Buttons
-- **Primary Action (Start Stream / Pair):** Solid gradient fill from `#6366f1` to `#8b5cf6`, white text (`Inter` medium), subtle outer bloom on hover (`box-shadow: 0 0 14px rgba(99, 102, 241, 0.5)`). Transitions scale by 0.98 on active click.
-- **Secondary (Disconnect / Config):** Translucent background `rgba(255, 255, 255, 0.04)`, 1px border `rgba(255, 255, 255, 0.1)`, hover turns border to `rgba(99, 102, 241, 0.4)` with text brightening to pure white.
-- **Ghost/Icon Button:** Transparent background, icon in `rgba(255, 255, 255, 0.6)`, active state turns icon into accent color with a subtle circular halo.
-
-### Futuristic Badge Pills
-- Compact badges constructed with a full pill radius.
-- Background uses semantic color at 10% opacity, bordered by semantic color at 30% opacity.
-- Includes a 6px circular glowing LED dot before the label (e.g., green dot with pulse animation for `ONLINE`).
-- Text is always rendered in `JetBrains Mono` (`label-sm`).
-
-### Cards & Device Tiles
-- Standard surface `#1a1a24` with 1px border `rgba(255, 255, 255, 0.08)`.
-- Cards feature top-right quick-telemetry indicators (battery %, signal dBm, connection mode: `TCP/IP` vs `USB`).
-- On mouse hover, the top border shifts to a dynamic gradient accent line (`linear-gradient(90deg, #6366f1, #8b5cf6)`).
-
-### Input Fields & Address Bars
-- Background `#12121a`, border `1px solid rgba(255, 255, 255, 0.1)`.
-- Fixed height of 36px for rapid data entry.
-- Text displays in `JetBrains Mono` with soft indigo selection color.
-- Focus state activates an inner glow and border color `#6366f1`.
-
-### Sliders & Micro-Toggles
-- **Toggles:** Pill-shaped track (`#12121a`) with a 1px border. The thumb is an elevated circle with an active color shift to `#6366f1` and an accompanying ambient glow.
-- **Sliders (Bitrate/Resolution scaling):** 4px line track with active progress colored in `#6366f1`, thumb features a 12px pill handle with monospace numerical hover tooltips.
-
-### Telemetry Streamers / Terminal Logs
-- Monolithic panel embedded at `#0a0a0f` with inset border `rgba(255, 255, 255, 0.04)`.
-- Log entries color-code standard stdout (`rgba(255, 255, 255, 0.7)`), warnings (`#f59e0b`), and critical protocol errors (`#ef4444`).
+- **Buttons:**
+  - *Primary:* Filled with `#5FA59D` (`primary`), text in `#0F1F1D` (`on-primary`), `12px` border radius, `1px` transparent border. Hover transitions smoothly to `#4F8F88` (`primary-strong`).
+  - *Secondary / Ghost:* `#1D2429` (`surface-2`) or transparent background with a `1px` `#2A3339` border and `#DCE2E5` text.
+- **Cards:**
+  - `#171C20` (`surface`) background, `1px` solid `#2A3339` border, `16px` border radius, and `1.5rem` (`space-lg`) internal padding.
+- **Input Fields:**
+  - `#111518` (`background`) or `#171C20` (`surface`) fill, `1px` solid `#2A3339` border, `12px` border radius, and `#DCE2E5` text with `#8C979E` placeholders. Focus state shifts the border to `#5FA59D` without any outer glow.
+- **Status Badges & Chips:**
+  - Pill-shaped (`9999px` radius) with subtle tinted backgrounds (10–15% opacity of the semantic color) and matching text/border in `#7BB38E` (success), `#CF7C74` (danger), `#7A9DB8` (info), or `#C9A46A` (accent).
+- **Lists & Data Tables:**
+  - Clean horizontal dividers in `#2A3339`, `#1D2429` (`surface-2`) for table headers and row hover states. Monospaced columns (`JetBrains Mono`) for IPs, ports, and traffic metrics.
+- **Checkboxes & Radio Buttons:**
+  - `1px` `#2A3339` border on `#111518` background; checked state fills with `#5FA59D` and uses `#0F1F1D` for the checkmark or inner dot.

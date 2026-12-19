@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="uk"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+<title>Virtual USB Cable — Android Тунель</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed-dim": "#e8c084",
+            "surface": "#101417",
+            "error-container": "#93000a",
+            "on-tertiary-container": "#0b344b",
+            "on-tertiary-fixed-variant": "#264a62",
+            "on-error": "#690005",
+            "on-primary-fixed-variant": "#00504a",
+            "primary-container": "#5fa59d",
+            "outline": "#899391",
+            "surface-tint": "#8dd3cb",
+            "primary-fixed": "#a8f0e7",
+            "outline-variant": "#3f4947",
+            "on-tertiary-fixed": "#001e2f",
+            "surface-bright": "#363a3d",
+            "error": "#ffb4ab",
+            "tertiary-fixed-dim": "#a7cbe7",
+            "secondary-container": "#5d4211",
+            "inverse-on-surface": "#2d3134",
+            "on-primary-fixed": "#00201d",
+            "surface-container-lowest": "#0b0f12",
+            "on-secondary": "#432c00",
+            "on-surface": "#e0e3e7",
+            "secondary": "#e8c084",
+            "tertiary-container": "#7a9db8",
+            "background": "#101417",
+            "surface-container-low": "#181c1f",
+            "surface-dim": "#101417",
+            "tertiary-fixed": "#c9e6ff",
+            "on-background": "#e0e3e7",
+            "primary-fixed-dim": "#8dd3cb",
+            "surface-container-highest": "#313539",
+            "inverse-surface": "#e0e3e7",
+            "on-secondary-fixed": "#281900",
+            "on-tertiary": "#0a344a",
+            "on-error-container": "#ffdad6",
+            "surface-variant": "#313539",
+            "on-primary": "#003733",
+            "surface-container-high": "#262a2e",
+            "on-surface-variant": "#bec9c6",
+            "on-secondary-container": "#d5af74",
+            "on-secondary-fixed-variant": "#5d4211",
+            "primary": "#8dd3cb",
+            "surface-container": "#1c2023",
+            "secondary-fixed": "#ffdead",
+            "inverse-primary": "#1c6962",
+            "on-primary-container": "#003834",
+            "tertiary": "#a7cbe7"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "headline-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-lg-mobile": ["Inter"],
+            "mono-sm": ["JetBrains Mono"],
+            "label-md": ["Inter"],
+            "body-md": ["Inter"],
+            "mono-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "headline-lg": ["Inter"],
+            "headline-sm": ["Inter"]
+          },
+          "fontSize": {
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["15px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "mono-md": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "500" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .dot-grid-canvas {
+      background-color: #111518;
+      background-image: radial-gradient(#2A3339 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .soft-shadow {
+      box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+    }
+    .safe-area-pad {
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  </style>
+</head>
+<body class="dot-grid-canvas text-on-background font-body-md text-body-md min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container">
+<!-- TopNavBar -->
+<header class="w-full bg-surface-container dark:bg-surface-container border-b border-outline-variant dark:border-outline-variant safe-area-pad">
+<div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md py-space-sm">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-title-md" data-icon="usb">usb</span>
+</div>
+<div>
+<h1 class="text-title-md font-title-md text-on-surface dark:text-on-surface leading-tight">Virtual USB Cable</h1>
+<p class="text-label-sm font-label-sm text-on-surface-variant dark:text-on-surface-variant">Android Тунель</p>
+</div>
+</div>
+<nav class="hidden md:flex items-center gap-space-md">
+<a class="text-label-md font-label-md text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150" href="#">Пристрої</a>
+<a class="text-label-md font-label-md text-primary dark:text-primary border-b-2 border-primary dark:border-primary pb-1 transition-colors duration-150" href="#">Підключення</a>
+<a class="text-label-md font-label-md text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface transition-colors duration-150" href="#">Налаштування</a>
+</nav>
+<div class="flex items-center gap-space-xs">
+<button aria-label="Згорнути" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-title-md" data-icon="remove">remove</span>
+</button>
+<button aria-label="Закрити" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-title-md" data-icon="close">close</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Portrait Content -->
+<main class="flex-1 w-full max-w-md mx-auto px-space-md py-space-lg flex flex-col gap-space-md">
+<!-- 2. Tunnel Status Card -->
+<section class="bg-surface-container border border-outline-variant rounded-xl p-space-lg soft-shadow flex flex-col gap-space-md">
+<div class="flex items-center justify-between gap-space-sm">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container/15 border border-primary/30 text-primary font-label-sm text-label-sm" id="status-pill">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+          ПІДКЛЮЧЕНО
+        </span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">USB-over-IP</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-sm text-on-surface">
+<span class="material-symbols-outlined text-on-surface-variant text-title-md" data-icon="desktop_windows">desktop_windows</span>
+<span class="font-headline-sm text-headline-sm tracking-tight">DESKTOP-WORK</span>
+</div>
+<div class="flex items-center justify-between bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 mt-space-xs">
+<span class="font-mono-md text-mono-md text-on-surface" id="ip-address">192.168.1.12:5555</span>
+<button class="inline-flex items-center gap-1 text-label-sm font-label-sm text-on-surface-variant hover:text-primary transition-colors duration-150" id="copy-btn" type="button">
+<span class="material-symbols-outlined text-body-md" data-icon="content_copy">content_copy</span>
+<span id="copy-label">Копіювати</span>
+</button>
+</div>
+</div>
+<!-- 3. Primary Action Button -->
+<button class="w-full bg-primary-container hover:bg-primary text-on-primary-container font-title-md text-title-md py-3 px-space-md rounded-xl border border-primary/20 transition-colors duration-150 flex items-center justify-center gap-space-sm" id="tunnel-toggle-btn" type="button">
+<span class="material-symbols-outlined text-title-md" data-icon="link_off">link_off</span>
+<span id="tunnel-toggle-text">Відключити тунель</span>
+</button>
+</section>
+<!-- 4. Traffic Telemetry Card -->
+<section class="bg-surface-container border border-outline-variant rounded-xl p-space-md soft-shadow flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<h2 class="font-label-md text-label-md text-on-surface-variant">Телеметрія трафіку</h2>
+<span class="material-symbols-outlined text-on-surface-variant text-body-md" data-icon="monitoring">monitoring</span>
+</div>
+<div class="grid grid-cols-3 gap-space-sm">
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Активні з'єднання</span>
+<span class="font-mono-md text-mono-md text-on-surface font-medium">2</span>
+</div>
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Надіслано</span>
+<span class="font-mono-md text-mono-md text-on-surface font-medium">142.8 MB</span>
+</div>
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-sm flex flex-col gap-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Отримано</span>
+<span class="font-mono-md text-mono-md text-on-surface font-medium">18.4 MB</span>
+</div>
+</div>
+</section>
+<!-- 5. ADB Check Row -->
+<section class="bg-surface-container border border-outline-variant rounded-xl px-space-md py-3 flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="w-2.5 h-2.5 rounded-full bg-primary" id="adb-dot"></span>
+<span class="font-body-sm text-body-sm text-on-surface" id="adb-text">ADB готовий • порт 5555 слухає</span>
+</div>
+<span class="material-symbols-outlined text-primary text-body-lg" data-icon="check_circle">check_circle</span>
+</section>
+<!-- 6. Link Pairing ("Спарювання посиланням") -->
+<section class="bg-surface-container border border-outline-variant rounded-xl p-space-md soft-shadow flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<h2 class="font-title-md text-title-md text-on-surface">Спарювання посиланням</h2>
+<span class="material-symbols-outlined text-on-surface-variant text-title-md" data-icon="qr_code_2">qr_code_2</span>
+</div>
+<!-- 2-step Stepper -->
+<div class="flex items-center gap-space-sm text-label-sm font-label-sm">
+<div class="flex items-center gap-1.5 text-primary">
+<span class="w-5 h-5 rounded-full bg-primary-container/20 border border-primary/40 flex items-center justify-center font-mono-sm text-mono-sm">1</span>
+<span>Вставте посилання</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-body-sm" data-icon="arrow_forward">arrow_forward</span>
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="w-5 h-5 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center font-mono-sm text-mono-sm">2</span>
+<span>Зберегти</span>
+</div>
+</div>
+<div class="flex gap-space-sm">
+<input class="flex-1 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono-sm text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150" id="pair-input" placeholder="scrcpywifi://pair?…" type="text"/>
+<button class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant rounded-xl px-space-md py-2.5 font-label-md text-label-md transition-colors duration-150 shrink-0" id="save-pair-btn" type="button">
+          Зберегти
+        </button>
+</div>
+<p class="hidden font-label-sm text-label-sm text-primary" id="pair-feedback"></p>
+</section>
+<!-- 7. Battery Optimization Button -->
+<button class="w-full bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-space-md py-3 flex items-center justify-between transition-colors duration-150" type="button">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-secondary text-title-md" data-icon="battery_saver">battery_saver</span>
+<span class="font-body-md text-body-md">Дозволити роботу у фоні</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-title-md" data-icon="chevron_right">chevron_right</span>
+</button>
+<!-- 8. Help Card -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl p-space-md flex items-start gap-space-sm">
+<span class="material-symbols-outlined text-tertiary text-title-md shrink-0 mt-0.5" data-icon="info">info</span>
+<div class="flex flex-col gap-1">
+<h3 class="font-label-md text-label-md text-on-surface">Як користуватись</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+          Підключіть ПК та смартфон до однієї Wi-Fi мережі, увімкніть тунель і запустіть scrcpy на комп'ютері.
+        </p>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="w-full bg-surface-container-low dark:bg-surface-container-low border-t border-outline-variant dark:border-outline-variant mt-auto">
+<div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md py-space-xs">
+<span class="text-label-sm font-label-sm text-on-surface-variant dark:text-on-surface-variant">Virtual USB Cable • scrcpy-wifi-module</span>
+<div class="flex items-center gap-space-sm">
+<span class="text-label-sm font-label-sm text-primary dark:text-primary">ADB Wi-Fi</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors duration-150">Логи</span>
+</div>
+</div>
+</footer>
+<script>
+    const copyBtn = document.getElementById('copy-btn');
+    const copyLabel = document.getElementById('copy-label');
+    const ipAddress = document.getElementById('ip-address');
+
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(ipAddress.textContent.trim());
+      copyLabel.textContent = 'Скопійовано';
+      setTimeout(() => {
+        copyLabel.textContent = 'Копіювати';
+      }, 1800);
+    });
+
+    const toggleBtn = document.getElementById('tunnel-toggle-btn');
+    const toggleText = document.getElementById('tunnel-toggle-text');
+    const statusPill = document.getElementById('status-pill');
+    const adbText = document.getElementById('adb-text');
+    let isConnected = true;
+
+    toggleBtn.addEventListener('click', () => {
+      isConnected = !isConnected;
+      if (isConnected) {
+        toggleText.textContent = 'Відключити тунель';
+        statusPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-primary"></span> ПІДКЛЮЧЕНО';
+        adbText.textContent = 'ADB готовий • порт 5555 слухає';
+      } else {
+        toggleText.textContent = 'Підключити тунель';
+        statusPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-outline"></span> ВІДКЛЮЧЕНО';
+        adbText.textContent = 'ADB очікує запуску тунелю';
+      }
+    });
+
+    const savePairBtn = document.getElementById('save-pair-btn');
+    const pairInput = document.getElementById('pair-input');
+    const pairFeedback = document.getElementById('pair-feedback');
+
+    savePairBtn.addEventListener('click', () => {
+      const val = pairInput.value.trim();
+      pairFeedback.classList.remove('hidden');
+      if (val.startsWith('scrcpywifi://')) {
+        pairFeedback.textContent = 'Посилання спарювання збережено.';
+      } else {
+        pairFeedback.textContent = 'Введіть коректне посилання формату scrcpywifi://pair?…';
+      }
+    });
+  </script>
+</body></html>

@@ -1,6 +1,6 @@
 # Virtual USB Cable — Electron UI
 
-Графічний інтерфейс користувача для бездротового підключення Android пристроїв до `scrcpy` (CyberDeck / Dark Theme).
+Графічний інтерфейс користувача для бездротового підключення Android пристроїв до `scrcpy`. Тема «Quiet Teal» (`ui-design/DESIGN.md`) — спільна з екраном Android-застосунку (`android/app/src/main/assets/web/`): той самий `tailwind.config.js`, `npm run build` копіює стилі й шрифти туди.
 
 ## Архітектура
 
@@ -18,7 +18,7 @@ ui/
 │   ├── preload.js           # Безпечний IPC-міст для Renderer процесу
 │   └── python-bridge.js     # Клас-обгортка для комунікації з tools/auto_run.py
 ├── renderer/
-│   ├── index.html           # Головна розмітка (адаптована з design/code.html)
+│   ├── index.html           # Головна розмітка (за ui-design/desktop.html)
 │   ├── renderer.js          # Логіка подій, динамічний рендеринг пристроїв
 │   └── styles.css           # Стилі (перетягування вікна, скролбар, анімації)
 ├── package.json             # NPM конфігурація та залежності Electron

@@ -4,7 +4,7 @@ vendor_fonts.py — кладе шрифти UI в ui/renderer/fonts/, щоб в�
 
   * Inter і JetBrains Mono (latin + cyrillic) копіюються з @fontsource.
   * Material Symbols Outlined (4 МБ) обрізається до іконок, які реально
-    використовуються в renderer/*.html|js (кілька десятків КБ).
+    використовуються в renderer/*.html|js і android/.../assets/web/ (кілька десятків КБ).
 
 Запуск (dev-only, результат комітиться — користувачам нічого робити не треба):
     cd ui && npm install && pip install fonttools brotli
@@ -20,6 +20,8 @@ from pathlib import Path
 UI = Path(__file__).resolve().parent.parent
 NM = UI / "node_modules"
 RENDERER = UI / "renderer"
+# Екран Android-застосунку (WebView) — той самий шрифт іконок
+ANDROID_WEB = UI.parent / "android" / "app" / "src" / "main" / "assets" / "web"
 OUT = RENDERER / "fonts"
 
 TEXT_FONTS = {
@@ -55,7 +57,8 @@ def ligature_map(font):
 def used_icon_words():
     """Усі слова-кандидати з renderer: текст у span-іконках і рядкові літерали в JS."""
     words = set()
-    for p in list(RENDERER.glob("*.html")) + list(RENDERER.glob("*.js")):
+    sources = [p for d in (RENDERER, ANDROID_WEB) for ext in ("*.html", "*.js") for p in d.glob(ext)]
+    for p in sources:
         text = p.read_text(encoding="utf-8")
         words.update(re.findall(r"material-symbols-outlined[^>]*>\s*([a-z0-9_]+)\s*<", text))
         words.update(re.findall(r"['\"`]([a-z][a-z0-9_]{1,40})['\"`]", text))
