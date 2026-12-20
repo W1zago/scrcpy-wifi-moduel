@@ -32,7 +32,7 @@ It works in three situations:
 |---|---|---|
 | Same Wi-Fi as the PC | ADB over TCP in the local network (mDNS discovery, pairing code) | `START.bat` |
 | Any other network (mobile data, another Wi-Fi) | Tailscale: `adb connect 100.x.y.z:5555`, no server or router setup | `START.bat remote` |
-| Any network, without Tailscale | Built-in tunnel app on the phone dials the PC (PC must be reachable from the internet) | `START.bat remote --tunnel-app` |
+| Any network, without Tailscale | 🧪 Tunnel app on the phone dials the PC (in development, not in releases yet) | `START.bat remote --tunnel-app` |
 
 The C++ "virtual USB cable" (`src/`) is a separate **experimental** proof of concept and is not
 used for mirroring.
@@ -47,7 +47,10 @@ used for mirroring.
 - 📊 **Adaptive Streaming & Telemetry**: Dynamic network analysis (ping, jitter, loss measurement) that auto-adjusts bitrate, resolution, and frame rates for Wi-Fi hotspots or unstable networks.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
-- 📲 **Optional Tunnel App**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release download (`scrcpy-wifi-tunnel.apk`), fetched only when needed.
+- 📲 **Tunnel App (in development)**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is not finished and is **not included in releases** yet; you can build it yourself from `android/`.
+- 📦 **Installers and archives**: Each release has a Windows installer (`setup.exe`), a Linux installer (`.run`) and plain archives (`.zip` / `.tar.gz`) if you'd rather unpack it yourself.
+- ⬆️ **In-app updates**: The window checks GitHub Releases on start and installs a new version in one click.
+- 🪟 **No console window**: On Windows the program starts hidden and writes its log to `logs\`. Only one copy runs at a time: a second click brings the open window to the front.
 - 🔓 **Remote Unlock**: Wake and unlock a locked phone from the PC (PIN, password, a pattern drawn with the mouse with per-phone grid calibration, or a plain swipe; stored DPAPI-encrypted).
 - ♻️ **Auto-Reconnect**: If Wi-Fi or mobile data drops mid-session, scrcpy restarts by itself once the phone is reachable again.
 - 🧪 **Simulation Mode**: Integrated test environment with mock ADB daemons for testing without physical hardware.
@@ -157,7 +160,7 @@ reboot Android forgets `adb tcpip`, so connect the phone once and run `remote-pa
 
 - **Host OS**: Windows 10/11 (64-bit) or Linux (Debian/Ubuntu, Arch — see [7. Linux](#7-linux-debianubuntu-and-arch))
 - **Dependencies**:
-  - `Python 3.8+`
+  - `Python 3.10+` (the Windows installer and `START.bat` offer to install Python 3.12 via winget)
   - `scrcpy` and `adb` available in system `PATH`
   - `Node.js LTS` (optional, only for the CyberDeck Electron window)
   - [`Tailscale`](https://tailscale.com/download) on the PC and the phone (optional, only for remote mode)
@@ -179,14 +182,17 @@ START.bat
 ./START.sh
 ```
 
-Closed it without a choice — the script continues automatically in the console.
-
-Without a console window (Windows; point your desktop shortcut here). The log goes to
-`logs\scrcpy-wifi.log`; if something fails, a message box shows where it is:
+On Windows `START.bat` with no arguments starts the program **without a console window**
+(through `START_HIDDEN.vbs`, which the installer's shortcuts use too). The log goes to
+`logs\scrcpy-wifi.log`; if something fails, a message box shows where it is. To see
+everything in a console instead:
 
 ```cmd
-START_HIDDEN.vbs
+START.bat debug
 ```
+
+On Linux `./START.sh` runs in the terminal. If you close the window without a choice,
+the program reconnects to the last phone and continues in the console.
 
 Console-only mode (never opens a window):
 
@@ -280,13 +286,14 @@ no open ports, and it works behind CGNAT as well.
 - If no direct path through the NAT can be found, Tailscale relays the traffic through its
   DERP servers. It still works, just with a bit more latency. The launcher shows which path is used.
 
-**Alternative without Tailscale: the built-in tunnel app (`--tunnel-app`).** A small
+**Alternative without Tailscale: the tunnel app (`--tunnel-app`) — in development.**
+The app is not finished and is not published in releases yet; to try it, build it yourself
+(`cd android && ./gradlew assembleDebug`, needs JDK 17 + Android SDK). A small
 Android app (`android/`) connects **to the PC** over TLS (PC certificate pinned in the app, plus a
 per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this the PC must be
 reachable from the internet on TCP `29555`: enable UPnP on the router, or forward the port and pass
-`--tunnel-host <public IP or DDNS>`. This does not work behind CGNAT. The app is an optional
-download: it is a separate release file, `scrcpy-wifi-tunnel.apk`, and `remote-pair --tunnel-app`
-downloads it on demand into `build/tunnel/`.
+`--tunnel-host <public IP or DDNS>`. This does not work behind CGNAT. `remote-pair --tunnel-app`
+installs the APK it finds in `android/app/build/outputs/apk/` over ADB.
 ```bash
 START.bat remote-pair --tunnel-app
 START.bat remote --tunnel-app        # then tap "Connect" in the app
@@ -300,21 +307,30 @@ server: `python tests/python/interop_tunnel.py` (needs JDK 17 + Android SDK).
 
 ### 1. Download
 
-Option 1 — via git:
+Get the latest version from the **[Releases page](https://github.com/W1zago/scrcpy-wifi-moduel/releases/latest)**:
+
+| File | What it is |
+|---|---|
+| `scrcpy-wifi-module-win64-setup.exe` | **Windows installer** (recommended). Installs for the current user (no admin rights), into `%LOCALAPPDATA%\Programs\scrcpy-wifi-module`, adds Start menu (and optionally desktop) shortcuts, and offers to install Python if it is missing |
+| `scrcpy-wifi-module-win64.zip` | Windows archive: unpack anywhere and run `START.bat` |
+| `scrcpy-wifi-module-linux-installer.run` | **Linux installer**: `sh scrcpy-wifi-module-linux-installer.run` (see [7. Linux](#7-linux-debianubuntu-and-arch)) |
+| `scrcpy-wifi-module-linux.tar.gz` | Linux archive: unpack anywhere and run `./START.sh` |
+
+Every option is the same program: the installers only unpack it, add shortcuts and an uninstaller.
+The in-app updater works for all of them.
+
+From source — via git:
 
 ```cmd
-git clone <repository-url>
+git clone https://github.com/W1zago/scrcpy-wifi-moduel.git
 cd scrcpy-wifi-moduel
 ```
-
-Option 2 — no git: on the repository page click
-**Code → Download ZIP** and unpack the archive into any folder.
 
 ### 2. What to install
 
 | Program | Why | How to install |
 |---|---|---|
-| Python 3.10+ | Runs `START.bat` | From [python.org](https://www.python.org/downloads/): during setup keep **Add python.exe to PATH** checked |
+| Python 3.10+ | Runs `START.bat` | The Windows installer offers it (winget). Or from [python.org](https://www.python.org/downloads/): during setup keep **Add python.exe to PATH** checked |
 | Node.js LTS | CyberDeck window (Electron UI) | From [nodejs.org](https://nodejs.org/). Without it the program works in the console |
 | adb, scrcpy | Phone connection and screen | Installed **automatically**: `START.bat install` (via winget), or manually: `winget install Google.PlatformTools`, `winget install Genymobile.scrcpy` |
 | cmake, C++ compiler | 🧪 Only for the experimental virtual USB (`--experimental-usb`) | `winget install Kitware.CMake` + Visual Studio Build Tools (C++) |
@@ -331,7 +347,7 @@ npm install
 
 1. The phone and the PC must be on the **same Wi-Fi network**.
 2. On the phone enable: **Settings → Developer options → Wireless debugging**.
-3. Launch with a double-click:
+3. Launch it: the **scrcpy-wifi-module** shortcut (after the installer), or double-click:
    ```cmd
    START.bat
    ```
@@ -379,10 +395,14 @@ chip in the title bar lights up and a banner offers **Update**: the app
 downloads it, closes, installs and opens again. Click the version chip to check
 by hand. In a git checkout the window only suggests `git pull`.
 
-**Phone app (remote mode):** if a phone connected over ADB has an older
-`scrcpy-wifi tunnel` app, the window offers to update it — installed over ADB,
-nothing to tap on the phone. The app on the phone also checks for updates
-itself (card at the top; tap the version in the footer to check again).
+Installed with `setup.exe` or the `.run` installer? The same updater works there too,
+or simply run the newer installer over the old install: your paired phones and
+settings (`build/`) are kept.
+
+**Phone app (remote mode, in development):** when a release contains the
+`scrcpy-wifi-tunnel.apk` file, the window offers to update an older app on a phone
+connected over ADB. The tunnel app is not published in releases yet, so for now
+there is nothing to update.
 
 Or run the updater from the console:
 
@@ -416,11 +436,26 @@ It creates the key in `%USERPROFILE%\.scrcpy-wifi\signing\`, writes
 `android\keystore.properties` (git-ignored) and, with your confirmation, uploads
 it as GitHub Actions secrets. **Back up both files.** The APK version comes from
 `VERSION` (the release tag must match it). Phones with an app built before the
-fixed key need one uninstall + install (pairing is redone once).
+fixed key need one uninstall + install (pairing is redone once). The release
+workflow builds and tests the APK on every tag, but does not attach it to the
+release while the app is unfinished.
 
-> **Note:** set your repository in `tools/updater.py` (`REPO`) or via the
-> `SCRCPY_WIFI_REPO` env var (`owner/repo`), otherwise the check reports
-> that it cannot reach the release.
+**For maintainers — making a release.** Set the new version in `VERSION`
+(and `ui/package.json`), commit, then push a matching tag:
+
+```bash
+git tag v1.3.0
+git push origin v1.3.0
+```
+
+`.github/workflows/release.yml` runs the C++ and Python tests on Windows and Linux,
+builds both archives and both installers and publishes the GitHub Release.
+To build the packages locally: `python scripts/build_installer.py --platform win`
+(needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)) or `--platform linux`.
+
+> **Note:** the updater reads releases from `W1zago/scrcpy-wifi-moduel`
+> (`REPO` in `tools/updater.py`). For a fork set the `SCRCPY_WIFI_REPO`
+> env var (`owner/repo`).
 
 ### 6. Diagnostics
 
@@ -457,19 +492,28 @@ Typical problems:
 
 ### 7. Linux (Debian/Ubuntu and Arch)
 
-Download — via git:
+**Installer (recommended).** Download `scrcpy-wifi-module-linux-installer.run` from the
+[Releases page](https://github.com/W1zago/scrcpy-wifi-moduel/releases/latest) and run it
+(no `sudo` needed for the program itself):
 
 ```bash
-git clone <repository-url>
+sh scrcpy-wifi-module-linux-installer.run
+```
+
+It installs into `~/.local/share/scrcpy-wifi-module`, adds a `scrcpy-wifi` command to
+`~/.local/bin`, a menu entry, and offers to run the dependency setup below (that part
+uses `sudo`). Options: `--dir DIR` (another folder), `--yes` (no questions),
+`--no-deps` (skip the dependency setup). To remove it: `sh ~/.local/share/scrcpy-wifi-module/uninstall.sh`.
+
+**Archive.** Or unpack `scrcpy-wifi-module-linux.tar.gz` anywhere, or clone the repository:
+
+```bash
+git clone https://github.com/W1zago/scrcpy-wifi-moduel.git
 cd scrcpy-wifi-moduel
 ```
 
-or without git: **Code → Download ZIP** on the repository page, unpack it,
-then make the launchers executable (zip archives lose the `+x` bit):
-
-```bash
-chmod +x START.sh START_CONSOLE.sh START_UI.sh
-```
+(**Code → Download ZIP** works too, but zip archives lose the `+x` bit:
+`chmod +x START.sh START_CONSOLE.sh START_UI.sh`.)
 
 One-time setup (installs Python, adb, scrcpy, cmake, C++ compiler,
 Node.js, vhci tools — via `apt` on Debian/Ubuntu, via `pacman` on Arch):
@@ -524,16 +568,19 @@ For minimum latency and high-framerate performance:
 
 ```text
 scrcpy-wifi-module/
-├── android/            # Optional phone app for remote mode without Tailscale (reverse tunnel, Kotlin)
+├── android/            # Phone app for remote mode without Tailscale (reverse tunnel, Kotlin) — in development
 ├── src/                # Experimental C++ virtual USB bridge (agent_receiver / agent_sender)
 ├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
 ├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI,
-│                       #   remote mode: remote.py, tailscale.py, tunnel.py, upnp.py, selfcert.py)
-├── scripts/            # Build utilities and helper scripts (setup_windows.ps1, setup_linux.sh, package_release.py)
-├── .github/workflows/  # Release CI: Windows + Linux archives and the separate tunnel APK on version tags
+│                       #   unlock.py, hidden.py, remote mode: remote.py, tailscale.py, tunnel.py, upnp.py,
+│                       #   selfcert.py) + updater.py (in-app updates from GitHub Releases)
+├── scripts/            # Setup and release scripts (setup_windows.ps1, setup_linux.sh, package_release.py, build_installer.py)
+├── installer/          # Installer sources: Inno Setup script (Windows) and the self-extracting .run header (Linux)
+├── .github/workflows/  # Release CI on version tags: tests, Windows + Linux archives and installers
 ├── tests/              # C++ unit tests (ctest) + Python tests (tests/python, unittest; tunnel/Tailscale in test_tunnel.py)
 ├── CMakeLists.txt      # Root CMake configuration
 ├── START.bat           # Launcher script for Windows (window first)
+├── START_HIDDEN.vbs    # Windows launcher without a console window (log in logs\), used by the shortcuts
 ├── START_REMOTE.bat    # Remote mode (phone on another network, via Tailscale or the tunnel app)
 ├── START.sh            # Launcher script for Linux (window first)
 ├── START_CONSOLE.bat / START_CONSOLE.sh  # Console-only launchers

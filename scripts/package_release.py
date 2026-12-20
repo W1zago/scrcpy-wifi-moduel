@@ -8,7 +8,8 @@
 В архів входять: лаунчери під ОС, tools/, ui/ (БЕЗ node_modules — ставиться
 командою cd ui && npm install), scripts/, src/, CMakeLists.txt, README.md,
 LICENSE і зібрані бінарники з build/ (якщо є). Програма тунелю для телефону
-(scrcpy-wifi-tunnel.apk) — окремий файл релізу, лаунчер докачує її сам за потреби.
+(android/) ще не дороблена і в реліз не входить. Інсталятори з тим самим набором
+файлів збирає scripts/build_installer.py.
 """
 import argparse
 import sys
@@ -65,6 +66,16 @@ def collect(platform):
     return unique
 
 
+def tar_filter(info):
+    """Лаунчери і скрипти — виконувані навіть якщо архів зібрано на Windows."""
+    if info.isfile():
+        executable = info.name.endswith(".sh") or info.mode & 0o111
+        info.mode = 0o755 if executable else 0o644
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    return info
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", choices=["win", "linux"], required=True)
@@ -86,7 +97,7 @@ def main():
     else:
         with tarfile.open(out, "w:gz") as t:
             for f in files:
-                t.add(f, f"{top}/{f.relative_to(ROOT).as_posix()}")
+                t.add(f, f"{top}/{f.relative_to(ROOT).as_posix()}", filter=tar_filter)
     print(f"OK: {out} ({out.stat().st_size // 1024} KB)")
     return 0
 

@@ -6,3 +6,5 @@
 # Gradle wrapper of the Android tunnel app
 android/gradlew text eol=lf
 *.jar binary
+# Inno Setup script of the Windows installer
+*.iss text eol=crlf
