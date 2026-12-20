@@ -53,4 +53,16 @@
     <string name="update_latest">You have the latest version</string>
     <string name="update_error">Could not check for updates</string>
     <string name="version_label">Version %1$s</string>
+    <!-- Your own relay servers -->
+    <string name="relays_title">Your own servers (relay)</string>
+    <string name="relays_hint">If the phone cannot reach the PC directly, it goes through your own relay server. Run tools/relay_server.py on your server (VPS) and add it here and on the PC. There is no public server: the relay cannot see the screen or the keys, only an encrypted stream.</string>
+    <string name="relays_empty">No servers. The tunnel connects directly only.</string>
+    <string name="relay_key_hint">password (if any)</string>
+    <string name="relay_add">Add</string>
+    <string name="relay_remove">Remove</string>
+    <string name="relay_key_set">with password</string>
+    <string name="relay_ok">Server %1$s works</string>
+    <string name="relay_fail">Server %1$s added, but it does not answer right now: %2$s</string>
+    <string name="relay_invalid">Bad server address: %1$s</string>
+    <string name="relay_removed">Server %1$s removed</string>
 </resources>

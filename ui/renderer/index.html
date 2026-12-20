@@ -175,6 +175,27 @@
           </div>
         </div>
       </section>
+
+      <!-- Власні relay-сервери для віддаленого режиму (свій VPS користувача; публічного сервера немає) -->
+      <section id="relay-section" class="bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
+        <button id="relay-toggle" type="button" aria-expanded="false" aria-controls="relay-body" class="w-full flex items-center justify-between gap-space-sm text-left">
+          <span class="flex items-center gap-space-xs min-w-0">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-variant">dns</span>
+            <span class="text-label-md text-on-surface-variant">Власні сервери (relay)</span>
+            <span id="relay-count" class="font-mono text-mono-sm text-outline"></span>
+          </span>
+          <span id="relay-caret" class="material-symbols-outlined text-[16px] text-on-surface-variant transition-transform duration-150">expand_more</span>
+        </button>
+        <div id="relay-body" class="hidden flex-col gap-space-sm">
+          <p class="text-body-sm text-on-surface-variant">Для віддаленого режиму, коли телефон не дістає до ПК напряму (сірий IP, порт не відкривається). Запустіть <span class="font-mono text-mono-sm text-on-surface">tools/relay_server.py</span> на своєму сервері і додайте його тут і в програмі на телефоні. Публічного сервера немає. Relay бачить лише зашифрований потік.</p>
+          <div id="relay-list" class="flex flex-col gap-space-xs"></div>
+          <div class="flex gap-1.5">
+            <input id="relay-address" type="text" spellcheck="false" placeholder="my-vps.example.com:29556" aria-label="Адреса сервера" class="flex-1 min-w-0 rounded-lg bg-surface-container-high border border-outline-variant px-space-sm py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+            <input id="relay-key" type="password" spellcheck="false" placeholder="пароль" aria-label="Пароль сервера (необов'язково)" class="w-28 rounded-lg bg-surface-container-high border border-outline-variant px-space-sm py-1.5 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-0">
+            <button id="relay-add-btn" type="button" class="px-space-sm py-1.5 rounded-lg bg-surface-container-high border border-outline-variant text-label-md text-primary hover:bg-surface-variant transition-colors duration-150 shrink-0">Додати</button>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- Footer -->

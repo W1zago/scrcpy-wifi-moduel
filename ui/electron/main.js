@@ -188,6 +188,8 @@ function setupBackendCommunication() {
       'phone-app-info',
       'phone-app-progress',
       'phone-app-result',
+      'relays',
+      'relays-error',
       'error'
     ];
 
@@ -284,6 +286,19 @@ ipcMain.handle('install-update', async () => {
 
 ipcMain.handle('update-phone-app', async (event, { ip }) => {
   sendToPython({ type: 'phone-app-update', ip });
+});
+
+// Власні relay-сервери для віддаленого режиму (build/tunnel/relays.json)
+ipcMain.handle('relay-list', async () => {
+  sendToPython({ type: 'relay-list' });
+});
+
+ipcMain.handle('relay-add', async (event, { address, key }) => {
+  sendToPython({ type: 'relay-add', address: String(address || ''), key: String(key || '') });
+});
+
+ipcMain.handle('relay-remove', async (event, { address }) => {
+  sendToPython({ type: 'relay-remove', address: String(address || '') });
 });
 
 // Сторінка релізу відкривається в браузері — тільки github.com

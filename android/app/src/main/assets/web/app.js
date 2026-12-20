@@ -9,7 +9,7 @@
   const M = window.Motion || null;
   const setNum = (el, text) => (M ? M.countText(el, text) : (el.textContent = text));
   if (M) {
-    M.clickPulse('#copy-btn, #save-pair-btn');
+    M.clickPulse('#copy-btn, #save-pair-btn, #relay-add-btn');
     M.blurText($('app-title'));
     M.staggerCards();
   }
@@ -43,6 +43,43 @@
     });
   }
 
+  // Список relay-серверів: рядки будуються з DOM-вузлів (адреси — тільки textContent)
+  let relaysKey = '';
+  function renderRelays(list) {
+    const key = JSON.stringify(list) + (t.relay_remove || '');
+    if (key === relaysKey) return;  // render() кличеться часто — не перемальовуємо дарма
+    relaysKey = key;
+    const box = $('relay-list');
+    box.replaceChildren();
+    list.forEach((r) => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2';
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-space-sm min-w-0';
+      const icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined text-[18px] shrink-0 ' + (r.hasKey ? 'text-primary' : 'text-on-surface-variant');
+      icon.textContent = r.hasKey ? 'lock' : 'lock_open';
+      icon.title = r.hasKey ? (t.relay_key_set || '') : '';
+      const addr = document.createElement('span');
+      addr.className = 'font-mono text-mono-sm text-on-surface break-all select-text';
+      addr.textContent = r.address;
+      left.append(icon, addr);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'inline-flex items-center text-on-surface-variant hover:text-error transition-colors duration-150 shrink-0';
+      del.title = t.relay_remove || '';
+      del.setAttribute('aria-label', t.relay_remove || 'Remove');
+      const delIcon = document.createElement('span');
+      delIcon.className = 'material-symbols-outlined text-[18px]';
+      delIcon.textContent = 'delete';
+      del.append(delIcon);
+      del.addEventListener('click', () => bridge && bridge.removeRelay(r.address));
+      row.append(left, del);
+      box.append(row);
+    });
+    show($('relay-empty'), list.length === 0, 'block');
+  }
+
   const App = {
     i18n(map) {
       t = map || {};
@@ -51,6 +88,7 @@
         const v = t[el.dataset.i18n];
         if (v) el.textContent = v;
       });
+      if (t.relay_key_hint) $('relay-key').placeholder = t.relay_key_hint;
     },
 
     render(s) {
@@ -86,6 +124,7 @@
       $('adb-text').textContent = s.adbText || '';
 
       show($('battery-btn'), !!s.showBattery);
+      renderRelays(s.relays || []);
     },
 
     // Оновлення програми: стан і тексти — з MainActivity.sendUpdate()
@@ -106,9 +145,22 @@
       $('update-progress-bar').style.width = `${Math.max(0, u.percent ?? 0)}%`;
     },
 
+    relayAdded() {
+      $('relay-address').value = '';
+      $('relay-key').value = '';
+    },
+
     pairSaved() {
       $('pair-input').value = '';
       setPairStep(1);
+
+  const addRelay = () => {
+    const addr = $('relay-address').value.trim();
+    if (addr && bridge) bridge.addRelay(addr, $('relay-key').value.trim());
+  };
+  $('relay-add-btn').addEventListener('click', addRelay);
+  $('relay-address').addEventListener('keydown', (e) => { if (e.key === 'Enter') addRelay(); });
+  $('relay-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') addRelay(); });
     },
   };
   window.App = App;
@@ -141,6 +193,7 @@
     App.render({ paired: true, state: 'CONNECTED', pill: 'ПІДКЛЮЧЕНО', pcName: 'DESKTOP-WORK',
       stateText: 'Підключено до DESKTOP-WORK через 192.168.1.12', address: '192.168.1.12:8443',
       toggleText: 'Відключити тунель', showTraffic: true, active: 2, up: '142.8 MB', down: '18.4 MB',
-      adbState: 'ok', adbText: 'ADB готовий • порт 5555 слухає', showBattery: true });
+      adbState: 'ok', adbText: 'ADB готовий • порт 5555 слухає', showBattery: true,
+      relays: [{ address: 'my-vps.example.com:29556', hasKey: true }] });
   }
 })();

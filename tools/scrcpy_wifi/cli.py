@@ -153,6 +153,9 @@ def main():
                          "(public IP or DDNS name). Default: found via UPnP")
     ap.add_argument("--no-upnp", action="store_true",
                     help="Do not open the tunnel port on the router via UPnP")
+    ap.add_argument("--relay", nargs="*", metavar="ARG",
+                    help="Your own relay servers for the tunnel app (tools/relay_server.py on your VPS): "
+                         "'--relay' lists them, '--relay add HOST[:PORT] [KEY]', '--relay remove HOST[:PORT]'")
     ap.add_argument("--update", action="store_true",
                     help="Download and install update from GitHub Releases (explicit only)")
     ap.add_argument("--update-check", action="store_true",
@@ -192,6 +195,10 @@ def main():
         _mod2 = _ilu2.module_from_spec(_spec2)
         _spec2.loader.exec_module(_mod2)
         return _mod2.run_update(yes=bool(getattr(args, "yes", False)))
+
+    if args.relay is not None:
+        from .relay import relay_cli
+        return relay_cli(args.relay)
 
     if args.tunnel_pair or args.tunnel:
         from .remote import pair_main, serve_main

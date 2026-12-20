@@ -41,6 +41,50 @@ class TunnelProtocolTest {
         assertThrows(IllegalArgumentException::class.java) { PairConfig.parse(pythonLink.replace("p=29555", "p=0")) }
     }
 
+    // Посилання з relay і без адрес ПК (tools/scrcpy_wifi/tunnel.py pairing_link(relays=...))
+    private val pythonRelayLink = "scrcpywifi://pair?v=1&h=&p=29555" +
+        "&fp=abababababababababababababababababababababababababababababababab" +
+        "&d=0123456789abcdef&k=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&n=MY+PC&a=5555" +
+        "&r=pw-1%40vps.example.com%3A29556%2C%5B2001%3Adb8%3A%3A9%5D%3A4000"
+
+    @Test
+    fun parsesPythonRelayLink() {
+        val c = PairConfig.parse(pythonRelayLink)
+        assertEquals(emptyList<String>(), c.hosts)
+        assertEquals(
+            listOf(RelayServer("vps.example.com", 29556, "pw-1"), RelayServer("2001:db8::9", 4000, "")),
+            c.relays,
+        )
+        assertEquals(c, PairConfig.parse(c.toLink()))
+        // без адрес ПК і без relay — нема куди підключатись
+        assertThrows(IllegalArgumentException::class.java) {
+            PairConfig.parse(pythonRelayLink.substringBefore("&r="))
+        }
+    }
+
+    @Test
+    fun relayAddressRules() {
+        assertEquals(RelayServer("vps.example.com", RelayServer.DEFAULT_PORT, ""), RelayServer.parse("vps.example.com"))
+        assertEquals(RelayServer("1.2.3.4", 4000, "pw"), RelayServer.parse("1.2.3.4:4000", "pw"))
+        assertEquals(RelayServer("2001:db8::1", 4000, "pw"), RelayServer.parse("pw@[2001:db8::1]:4000"))
+        assertEquals("2001:db8::1", RelayServer.parse("2001:db8::1").host)
+        assertEquals(5, RelayServer.parse("tcp://h:5/").port)
+        for (bad in listOf("", "h:0", "h:99999", "h:x", "a b:1", "[::1", "h:1,h:2")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { RelayServer.parse(bad) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { RelayServer.parse("h:1", "bad key with spaces") }
+        val list = listOf(RelayServer.parse("k-1@a.example:1"), RelayServer.parse("[::1]:2"))
+        assertEquals("k-1@a.example:1,[::1]:2", RelayServer.formatList(list))
+        assertEquals(list, RelayServer.parseList("k-1@a.example:1,[::1]:2,garbage@@:"))
+    }
+
+    @Test
+    fun relayRoomMatchesPython() {
+        // той самий вектор, що в tests/python/test_relay.py::test_room_known_vector
+        assertEquals("48c8b156e4bf2a4323b0f0785f3d0e33", RelayServer.roomFor("ab".repeat(32)))
+        assertEquals("48c8b156e4bf2a4323b0f0785f3d0e33", RelayServer.roomFor("AB".repeat(32)))
+    }
+
     @Test
     fun readLineStopsAtNewline() {
         val input = ByteArrayInputStream("{\"t\":\"ok\"}\nRAW".toByteArray())

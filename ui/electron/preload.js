@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('install-update'),
   openReleasePage: (url) => ipcRenderer.invoke('open-release-page', { url }),
   updatePhoneApp: (ip) => ipcRenderer.invoke('update-phone-app', { ip }),
+  relayList: () => ipcRenderer.invoke('relay-list'),
+  relayAdd: (address, key) => ipcRenderer.invoke('relay-add', { address, key }),
+  relayRemove: (address) => ipcRenderer.invoke('relay-remove', { address }),
 
   // Події від Python до UI
   onDeviceFound: (callback) => ipcRenderer.on('device-found', (_, device) => callback(device)),
@@ -36,6 +39,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onPhoneAppInfo: (callback) => ipcRenderer.on('phone-app-info', (_, info) => callback(info)),
   onPhoneAppProgress: (callback) => ipcRenderer.on('phone-app-progress', (_, p) => callback(p)),
   onPhoneAppResult: (callback) => ipcRenderer.on('phone-app-result', (_, result) => callback(result)),
+  onRelays: (callback) => ipcRenderer.on('relays', (_, list) => callback(list)),
+  onRelayError: (callback) => ipcRenderer.on('relays-error', (_, text) => callback(text)),
 
   // Window controls
   minimizeWindow: () => ipcRenderer.send('minimize-window'),

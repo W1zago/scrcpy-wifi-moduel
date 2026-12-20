@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
-from scrcpy_wifi import selfcert, tailscale, tunnel, upnp  # noqa: E402
+from scrcpy_wifi import relay, selfcert, tailscale, tunnel, upnp  # noqa: E402
 
 
 def _free_port():
@@ -30,8 +30,9 @@ def _free_port():
 class FakePhone:
     """Мінімальна реалізація телефонної сторони протоколу (як у програмі на Kotlin)."""
 
-    def __init__(self, link, adbd_port, wrong_secret=False):
+    def __init__(self, link, adbd_port, wrong_secret=False, relay=None):
         self.cfg = tunnel.parse_pairing_link(link)
+        self.relay = relay  # {'host','port','key'}: йти через relay, як програма на телефоні
         self.adbd_port = adbd_port
         if wrong_secret:
             self.cfg["secret"] = tunnel._b64u(b"x" * 32)
@@ -49,7 +50,18 @@ class FakePhone:
         return ctx
 
     async def _connect(self, role, conn_id=0):
-        r, w = await asyncio.open_connection("127.0.0.1", self.cfg["port"], ssl=self._ctx())
+        if self.relay:
+            r, w = await asyncio.open_connection(self.relay["host"], self.relay["port"])
+            w.write(tunnel.encode_msg({"t": "dial", "v": 1, "room": relay.room_for(self.cfg["fingerprint"]),
+                                       "key": self.relay.get("key", "")}))
+            await w.drain()
+            resp = await tunnel.read_msg(r, 5)
+            if resp.get("t") != "ok":
+                w.close()
+                raise ConnectionError(resp.get("msg"))
+            await w.start_tls(self._ctx())
+        else:
+            r, w = await asyncio.open_connection("127.0.0.1", self.cfg["port"], ssl=self._ctx())
         der = w.get_extra_info("ssl_object").getpeercert(binary_form=True)
         self.pinned_ok = hashlib.sha256(der).hexdigest() == self.cfg["fingerprint"]
         if not self.pinned_ok:

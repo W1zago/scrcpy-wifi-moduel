@@ -17,6 +17,21 @@ object PairStore {
             .putString("link", cfg.toLink())
             .remove("last_host")
             .apply()
+        // Сервери з посилання ПК додаються до списку (ті самі адреси — з новим паролем)
+        var list = relays(ctx)
+        for (r in cfg.relays) list = list.filterNot { it.sameServer(r) } + r
+        saveRelays(ctx, list)
+    }
+
+    /** Власні relay-сервери: з посилання спарювання і додані вручну на телефоні. */
+    fun relays(ctx: Context): List<RelayServer> = RelayServer.parseList(
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("relays", "") ?: ""
+    )
+
+    fun saveRelays(ctx: Context, list: List<RelayServer>) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("relays", RelayServer.formatList(list))
+            .apply()
     }
 
     fun lastHost(ctx: Context): String? =

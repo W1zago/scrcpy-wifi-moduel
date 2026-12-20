@@ -163,9 +163,11 @@ def verify_hello(dev, nonce, hello):
     return hmac.compare_digest(expected, mac)
 
 
-def pairing_link(dev, hosts, port, fingerprint, pc_name="", adbd_port=DEFAULT_ADBD_PORT):
-    """Посилання спарювання: scrcpywifi://pair?... (програма на телефоні його відкриває)."""
-    q = urllib.parse.urlencode({
+def pairing_link(dev, hosts, port, fingerprint, pc_name="", adbd_port=DEFAULT_ADBD_PORT, relays=""):
+    """Посилання спарювання: scrcpywifi://pair?... (програма на телефоні його відкриває).
+
+    relays — власні relay-сервери, рядок 'key@host:port,...' (relay.encode_list)."""
+    q = {
         "v": PROTO_VERSION,
         "h": ",".join(hosts),
         "p": int(port),
@@ -174,8 +176,10 @@ def pairing_link(dev, hosts, port, fingerprint, pc_name="", adbd_port=DEFAULT_AD
         "k": dev["secret"],
         "n": pc_name or socket.gethostname(),
         "a": int(adbd_port),
-    })
-    return f"{LINK_SCHEME}://pair?{q}"
+    }
+    if relays:
+        q["r"] = relays
+    return f"{LINK_SCHEME}://pair?{urllib.parse.urlencode(q)}"
 
 
 def parse_pairing_link(link):
@@ -191,6 +195,7 @@ def parse_pairing_link(link):
         "secret": q["k"],
         "pc_name": q.get("n", ""),
         "adbd_port": int(q.get("a", DEFAULT_ADBD_PORT)),
+        "relays": q.get("r", ""),
     }
 
 

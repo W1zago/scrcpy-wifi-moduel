@@ -28,6 +28,7 @@ from .history import record_connection
 from .scrcpy import run_scrcpy_supervised
 from .tunnel import (APP_PACKAGE, DEFAULT_ADBD_PORT, TUNNEL_DIR, TunnelServer, TunnelState,
                      global_ipv6_addresses, lan_ipv4_address, pairing_link)
+from . import relay as relays_mod
 from . import tailscale, upnp
 
 # Програма для телефону — НЕОБОВ'ЯЗКОВА частина: в архіві релізу її немає,
@@ -459,9 +460,11 @@ def app_pair_main(args):
         _, model = _adb_out(serial, "shell", "getprop", "ro.product.model")
         _, phone_id = _adb_out(serial, "shell", "getprop", "ro.serialno")
 
+    relay_list = relays_mod.encode_list(relays_mod.RelayStore().list())
     if not picked:
         dev = state.new_device(name=model, hosts=hosts)
-        link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT)
+        link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT,
+                            relays=relay_list)
         log("")
         log("No phone connected over adb - pairing manually.")
         log("Install the 'scrcpy-wifi tunnel' app on the phone and paste this link into it:")
@@ -494,7 +497,8 @@ def app_pair_main(args):
     # і той самий для того самого телефону: повторне спарювання після ребуту не плодить
     # нові записи з новими локальними портами.
     dev = _device_for_phone(state, phone_id, model, hosts)
-    link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT)
+    link = pairing_link(dev, hosts, args.tunnel_port, fp, adbd_port=DEFAULT_ADBD_PORT,
+                        relays=relay_list)
     # Сповіщення (Android 13+) і виняток з економії батареї — щоб сервіс жив у фоні
     run(["adb", "-s", serial, "shell", "pm", "grant", APP_PACKAGE,
          "android.permission.POST_NOTIFICATIONS"], timeout=15)
@@ -512,6 +516,12 @@ def app_pair_main(args):
     log("===== PAIRED =====")
     log(f"Phone: {model or serial}  ->  will be 127.0.0.1:{dev['local_port']} on this PC.")
     log(f"PC addresses given to the phone: {', '.join(hosts) or '(none)'}; tunnel port {args.tunnel_port}.")
+    if relay_list:
+        log(f"Your relay servers given to the phone: "
+            f"{', '.join(relays_mod.format_address(r, False) for r in relays_mod.decode_list(relay_list))}.")
+    else:
+        log("No relay servers. If the phone cannot reach this PC directly (provider CGNAT), run "
+            "tools/relay_server.py on your own server and add it: START.bat relay add HOST:PORT KEY")
     log("Now, from any network: START.bat remote (./START.sh remote on Linux) on the PC "
         "and 'Connect' in the app.")
     log("After a phone REBOOT, connect it to this PC once and run the pairing again "
@@ -576,7 +586,8 @@ def _open_upnp(port, devices):
     kind = upnp.classify_ip(ext)
     if ext and kind != "public":
         log(f"WARNING: the router's external IP {ext} is {kind} (provider CGNAT) - from mobile "
-            "internet the phone will reach this PC only over IPv6, if at all.")
+            "internet the phone will reach this PC only over IPv6, if at all. Use your own relay "
+            "server instead: START.bat relay add HOST:PORT KEY (see README).")
     elif ext:
         stale = [d for d in devices if d.get("hosts") and ext not in d["hosts"]]
         for d in stale:
@@ -588,7 +599,9 @@ def _open_upnp(port, devices):
 
 def _on_event(kind, info):
     if kind == "phone_connected":
-        log(f"Tunnel: phone '{info.get('name') or info['id']}' connected from {info.get('peer')} "
+        peer = info.get("peer") or ""
+        via = "through your relay" if peer.startswith("127.0.0.1:") else f"from {peer}"
+        log(f"Tunnel: phone '{info.get('name') or info['id']}' connected {via} "
             f"-> 127.0.0.1:{info.get('local_port')}.")
     elif kind == "phone_disconnected":
         log(f"Tunnel: phone '{info.get('name') or info['id']}' disconnected.")
@@ -632,6 +645,13 @@ def app_serve_main(args):
     for d in devices:
         log(f"  paired: {d.get('name') or d['id']} -> 127.0.0.1:{d['local_port']}")
     keeper = None if args.no_upnp else _open_upnp(args.tunnel_port, devices)
+    relay_list = relays_mod.RelayStore().list()
+    agent = None
+    if relay_list:
+        log(f"Relay: also waiting for the phone on your servers: "
+            f"{', '.join(relays_mod.format_address(r, False) for r in relay_list)}.")
+        agent = relays_mod.RelayAgent(relay_list, state.ensure_cert(), server.bound_port,
+                                      on_event=relays_mod.log_event).start()
     serial = ""
     try:
         run(["adb", "start-server"], timeout=30)
@@ -676,4 +696,6 @@ def app_serve_main(args):
             run(["adb", "disconnect", serial], timeout=10)
         if keeper:
             keeper.close()
+        if agent:
+            agent.stop()
         server.stop()

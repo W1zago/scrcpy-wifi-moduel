@@ -18,15 +18,55 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
 /**
+ * Куди телефон підключається: напряму до ПК або через власний relay користувача.
+ * label — і для показу, і для запам'ятовування "що спрацювало минулого разу".
+ */
+sealed class Endpoint(val label: String) {
+    class Direct(val host: String) : Endpoint(host)
+    class Relay(val server: RelayServer) : Endpoint("relay ${server.address}")
+}
+
+/**
  * Телефонна сторона тунелю: тримає control-з'єднання з ПК і на кожен запит "open"
  * з'єднує adbd цього телефону (127.0.0.1:5555) з ПК окремим data-з'єднанням.
+ * ПК шукаємо спершу за його адресами, потім через relay-сервери зі списку.
  */
 class TunnelClient(
     private val cfg: PairConfig,
     private val deviceName: String,
     private val listener: Listener,
     private var preferredHost: String? = null,
+    private val relays: List<RelayServer> = cfg.relays,
 ) {
+    companion object {
+        /** Перевірити relay (адреса і пароль). null — працює, інакше причина. Блокує потік. */
+        fun probeRelay(server: RelayServer): String? = try {
+            Socket().use { raw ->
+                raw.connect(InetSocketAddress(server.host, server.port), 5000)
+                raw.soTimeout = 8000
+                relayRequest(raw, JSONObject().put("t", "probe"), server)
+                null
+            }
+        } catch (e: Exception) {
+            e.message ?: e.javaClass.simpleName
+        }
+
+        /** Перший рядок до relay і його відповідь; після "ok" по сокету йдуть сирі байти. */
+        private fun relayRequest(raw: Socket, msg: JSONObject, server: RelayServer) {
+            msg.put("v", 1).put("key", server.key)
+            val out = raw.getOutputStream()
+            out.write((msg.toString() + "\n").toByteArray(Charsets.UTF_8))
+            out.flush()
+            // побайтно: одразу за "ok" піде TLS від ПК, його не можна з'їсти буфером
+            val resp = JSONObject(TunnelProtocol.readLine(raw.getInputStream()))
+            if (resp.optString("t") != "ok") {
+                throw IOException("relay ${server.address}: ${resp.optString("msg", "refused")}")
+            }
+        }
+    }
+
+    private val endpoints: List<Endpoint> =
+        cfg.hosts.map { Endpoint.Direct(it) } + relays.map { Endpoint.Relay(it) }
     interface Listener {
         fun onConnecting(host: String)
         fun onConnected(host: String)
@@ -37,7 +77,7 @@ class TunnelClient(
 
     @Volatile private var running = false
     @Volatile private var control: SSLSocket? = null
-    @Volatile private var currentHost: String? = null
+    @Volatile private var currentEndpoint: Endpoint? = null
     private val controlWriteLock = Any()
     private val retryLock = Object()
     private var wakeRetry = false
@@ -77,12 +117,12 @@ class TunnelClient(
         var backoff = 1000L
         while (running) {
             try {
-                val (host, sock) = connectControl()
+                val (ep, sock) = connectControl()
                 backoff = 1000L
                 control = sock
-                currentHost = host
-                preferredHost = host
-                listener.onConnected(host)
+                currentEndpoint = ep
+                preferredHost = ep.label
+                listener.onConnected(ep.label)
                 controlLoop(sock)
                 if (running) listener.onDisconnected("connection closed", backoff)
             } catch (e: Exception) {
@@ -110,18 +150,15 @@ class TunnelClient(
         }
     }
 
-    /** Перебрати адреси ПК: спершу та, що спрацювала минулого разу. */
-    private fun connectControl(): Pair<String, SSLSocket> {
-        val order = buildList {
-            preferredHost?.takeIf { it in cfg.hosts }?.let { add(it) }
-            addAll(cfg.hosts.filter { it != preferredHost })
-        }
+    /** Перебрати адреси ПК і relay: спершу те, що спрацювало минулого разу. */
+    private fun connectControl(): Pair<Endpoint, SSLSocket> {
+        val order = endpoints.sortedBy { if (it.label == preferredHost) 0 else 1 }
         var last: Exception? = null
-        for (host in order) {
+        for (ep in order) {
             if (!running) break
-            listener.onConnecting(host)
+            listener.onConnecting(ep.label)
             try {
-                return host to openAuthed(host, "control", 0)
+                return ep to openAuthed(ep, "control", 0)
             } catch (e: Exception) {
                 last = e
             }
@@ -129,13 +166,22 @@ class TunnelClient(
         throw last ?: IOException("no PC address")
     }
 
-    private fun openAuthed(host: String, role: String, connId: Int): SSLSocket {
+    private fun openAuthed(ep: Endpoint, role: String, connId: Int): SSLSocket {
         val raw = Socket()
         try {
-            raw.connect(InetSocketAddress(host, cfg.port), 5000)
+            val (host, port) = when (ep) {
+                is Endpoint.Direct -> ep.host to cfg.port
+                is Endpoint.Relay -> ep.server.host to ep.server.port
+            }
+            raw.connect(InetSocketAddress(host, port), 5000)
             raw.tcpNoDelay = true
             raw.keepAlive = true
-            val s = sslContext.socketFactory.createSocket(raw, host, cfg.port, true) as SSLSocket
+            if (ep is Endpoint.Relay) {
+                raw.soTimeout = 20_000 // relay чекає, поки ПК прийме дзвінок (до 15 с)
+                relayRequest(raw, JSONObject().put("t", "dial").put("room", RelayServer.roomFor(cfg.fingerprint)), ep.server)
+            }
+            // TLS — наскрізний до ПК навіть через relay: PinnedTrustManager перевіряє сертифікат ПК
+            val s = sslContext.socketFactory.createSocket(raw, host, port, true) as SSLSocket
             s.soTimeout = 15_000
             s.startHandshake() // PinnedTrustManager перевіряє відбиток сертифіката ПК
             val input = s.inputStream
@@ -201,10 +247,10 @@ class TunnelClient(
             }
             return
         }
-        val host = currentHost
+        val ep = currentEndpoint
         val tunnel = try {
-            if (host == null) throw IOException("not connected")
-            openAuthed(host, "data", id)
+            if (ep == null) throw IOException("not connected")
+            openAuthed(ep, "data", id)
         } catch (e: Exception) {
             closeQuietly(adbd)
             return

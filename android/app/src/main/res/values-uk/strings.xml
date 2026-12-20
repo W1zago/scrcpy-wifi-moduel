@@ -52,4 +52,16 @@
     <string name="update_latest">У вас остання версія</string>
     <string name="update_error">Не вдалося перевірити оновлення</string>
     <string name="version_label">Версія %1$s</string>
+    <!-- Власні relay-сервери -->
+    <string name="relays_title">Власні сервери (relay)</string>
+    <string name="relays_hint">Якщо телефон не може дістатись до ПК напряму, він піде через ваш власний relay-сервер. Запустіть tools/relay_server.py на своєму сервері (VPS) і додайте його тут і на ПК. Публічного сервера немає: екран і ключі через relay не видно, там лише шифрований потік.</string>
+    <string name="relays_empty">Серверів немає. Тунель працює лише напряму.</string>
+    <string name="relay_key_hint">пароль (якщо є)</string>
+    <string name="relay_add">Додати</string>
+    <string name="relay_remove">Видалити</string>
+    <string name="relay_key_set">з паролем</string>
+    <string name="relay_ok">Сервер %1$s працює</string>
+    <string name="relay_fail">Сервер %1$s додано, але зараз він не відповідає: %2$s</string>
+    <string name="relay_invalid">Неправильна адреса сервера: %1$s</string>
+    <string name="relay_removed">Сервер %1$s видалено</string>
 </resources>

@@ -70,7 +70,8 @@ class TunnelService : Service(), TunnelClient.Listener {
                 return START_NOT_STICKY
             }
             cfg = c
-            client = TunnelClient(c, Build.MODEL ?: "Android", this, PairStore.lastHost(this)).also { it.start() }
+            client = TunnelClient(c, Build.MODEL ?: "Android", this, PairStore.lastHost(this),
+                PairStore.relays(this)).also { it.start() }
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(netCallback)
             StatusBus.post(StatusBus.Status(StatusBus.State.CONNECTING))
             handler.postDelayed(trafficTick, 2000)

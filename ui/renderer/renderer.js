@@ -1090,6 +1090,83 @@
     });
   }
 
+  // ---------- Власні relay-сервери (віддалений режим) ----------
+  let relays = [];
+  let relayOpen = false;
+  const RELAY_STATE = {
+    ok: { icon: 'check_circle', cls: 'text-primary', text: 'працює' },
+    error: { icon: 'error', cls: 'text-error', text: 'не відповідає' },
+    checking: { icon: 'sync', cls: 'text-on-surface-variant animate-spin', text: 'перевіряю…' },
+    unknown: { icon: 'radio_button_unchecked', cls: 'text-on-surface-variant', text: '' },
+  };
+
+  function renderRelays() {
+    const list = document.getElementById('relay-list');
+    const count = document.getElementById('relay-count');
+    if (!list) return;
+    if (count) count.textContent = relays.length ? `· ${relays.length}` : '';
+    if (!relays.length) {
+      list.innerHTML = '<div class="text-body-sm text-outline">Серверів немає. Віддалений режим працює лише напряму або через Tailscale.</div>';
+      return;
+    }
+    list.innerHTML = relays.map((r) => {
+      const st = RELAY_STATE[r.state] || RELAY_STATE.unknown;
+      const tip = r.state === 'error' && r.msg ? r.msg : st.text;
+      return `
+        <div class="flex items-center gap-space-sm rounded-lg bg-surface-container-low border border-outline-variant px-space-sm py-1.5">
+          <span class="material-symbols-outlined text-[16px] shrink-0 ${st.cls}" title="${escapeHtml(tip)}">${st.icon}</span>
+          <span class="flex-1 min-w-0 font-mono text-mono-sm text-on-surface truncate select-text" title="${escapeHtml(r.address)}">${escapeHtml(r.address)}</span>
+          ${r.hasKey ? '<span class="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0" title="З паролем">lock</span>' : ''}
+          <span class="text-label-sm shrink-0 ${r.state === 'error' ? 'text-error' : 'text-on-surface-variant'}">${escapeHtml(st.text)}</span>
+          <button type="button" data-addr="${escapeHtml(r.address)}" title="Видалити" aria-label="Видалити ${escapeHtml(r.address)}"
+                  class="relay-del-btn w-6 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container transition-colors duration-150 shrink-0">
+            <span class="material-symbols-outlined text-[14px]">delete</span>
+          </button>
+        </div>`;
+    }).join('');
+    list.querySelectorAll('.relay-del-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (api && api.relayRemove) api.relayRemove(btn.dataset.addr);
+        showToast(`Сервер ${btn.dataset.addr} видалено. На телефоні його видаляють окремо.`);
+      });
+    });
+  }
+
+  function setRelayOpen(open) {
+    relayOpen = open;
+    toggleBlock(document.getElementById('relay-body'), open);
+    document.getElementById('relay-toggle')?.setAttribute('aria-expanded', String(open));
+    const caret = document.getElementById('relay-caret');
+    if (caret) caret.style.transform = open ? 'rotate(180deg)' : '';
+    if (open && api && api.relayList) api.relayList();  // свіжа перевірка кожного сервера
+  }
+
+  document.getElementById('relay-toggle')?.addEventListener('click', () => setRelayOpen(!relayOpen));
+
+  function addRelay() {
+    const addr = document.getElementById('relay-address');
+    const key = document.getElementById('relay-key');
+    if (!addr || !addr.value.trim() || !api || !api.relayAdd) return;
+    api.relayAdd(addr.value.trim(), key ? key.value.trim() : '');
+    addr.value = '';
+    if (key) key.value = '';
+    showToast('Сервер додано. Щоб телефон отримав його, спаруйте телефон ще раз або додайте сервер у програмі на телефоні.');
+  }
+  document.getElementById('relay-add-btn')?.addEventListener('click', addRelay);
+  ['relay-address', 'relay-key'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') addRelay(); });
+  });
+
+  if (api && api.onRelays) {
+    api.onRelays((list) => {
+      relays = Array.isArray(list) ? list : [];
+      renderRelays();
+    });
+    api.onRelayError((text) => showToast(`Неправильна адреса сервера: ${text}`, true));
+    renderRelays();
+    api.relayList();
+  }
+
   // Кнопка "Показати/Сховати непідписані"
   document.getElementById('toggle-unsigned')?.addEventListener('change', (e) => {
     showUnsigned = e.currentTarget.checked;

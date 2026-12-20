@@ -1,7 +1,8 @@
 """Перевірка сумісності: Kotlin-клієнт тунелю (з android/) проти Python-сервера лаунчера.
 
 Запуск з кореня репо (потрібні JDK 17 і Android SDK, як для збірки APK):
-    python tests/python/interop_tunnel.py
+    python tests/python/interop_tunnel.py          # напряму до ПК
+    python tests/python/interop_tunnel.py --relay  # лише через relay_server.py (адрес ПК у посиланні немає)
 
 Що робить: піднімає TunnelServer і «adbd» (ехо-сервер), запускає Gradle-тест
 TunnelClientInteropTest з посиланням спарювання, ганяє байти через локальний
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from scrcpy_wifi import tunnel  # noqa: E402
+from scrcpy_wifi import relay, tunnel  # noqa: E402
 from test_tunnel import EchoServer, _free_port  # noqa: E402
 
 
@@ -43,6 +44,7 @@ def _roundtrip(port, payload):
 
 
 def main():
+    use_relay = "--relay" in sys.argv
     echo = EchoServer()
     with tempfile.TemporaryDirectory() as d:
         state = tunnel.TunnelState(Path(d))
@@ -53,8 +55,18 @@ def main():
         events = []
         server = tunnel.TunnelServer(state, port=0, bind_host="127.0.0.1",
                                      on_event=lambda k, i: events.append((k, i))).start()
-        link = tunnel.pairing_link(dev, ["127.0.0.1"], server.bound_port, fp, "interop-pc",
-                                   adbd_port=echo.port)
+        agent = rs = None
+        if use_relay:
+            from test_relay import RelayServerThread
+            rs = RelayServerThread(key="interop-key")
+            relay_cfg = {"host": "127.0.0.1", "port": rs.port, "key": "interop-key"}
+            agent = relay.RelayAgent([relay_cfg], fp, server.bound_port).start()
+            link = tunnel.pairing_link(dev, [], server.bound_port, fp, "interop-pc",
+                                       adbd_port=echo.port, relays=relay.encode_list([relay_cfg]))
+            print(f"via relay 127.0.0.1:{rs.port}")
+        else:
+            link = tunnel.pairing_link(dev, ["127.0.0.1"], server.bound_port, fp, "interop-pc",
+                                       adbd_port=echo.port)
         env = dict(os.environ, TUNNEL_TEST_LINK=link, TUNNEL_TEST_SECONDS="8")
         # За замовчуванням — Gradle wrapper проєкту (глобального gradle в PATH може не бути)
         wrapper = ROOT / "android" / ("gradlew.bat" if os.name == "nt" else "gradlew")
@@ -90,6 +102,10 @@ def main():
             print(f"tunnel RTT: {server.rtt_ms(info['id'])} ms")
             ok = r1 and all(results)
         rc = proc.wait(timeout=300)
+        if agent:
+            agent.stop()
+        if rs:
+            rs.close()
         server.stop()
         tail = [ln.rstrip() for ln in out_lines if any(k in ln for k in (
             "connecting", "connected", "disconnected", "maxActive", "FAILED", "PASSED",

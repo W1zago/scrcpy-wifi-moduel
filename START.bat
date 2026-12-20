@@ -32,6 +32,7 @@ if "%~1"=="install" goto :INSTALL
 if "%~1"=="update" goto :UPDATE
 if "%~1"=="remote" goto :REMOTE
 if "%~1"=="remote-pair" goto :REMOTEPAIR
+if "%~1"=="relay" goto :RELAY
 if "%~1"=="--update" goto :UPDATE
 if "%~1"=="--update-check" goto :UPDATECHECK
 goto :CUSTOM
@@ -82,6 +83,11 @@ goto :DONE
 :REMOTEPAIR
 REM once, phone connected over USB or the same Wi-Fi
 %PY% tools\auto_run.py --tunnel-pair %2 %3 %4 %5
+goto :DONE
+
+:RELAY
+REM your own relay servers: START.bat relay [add HOST:PORT KEY ^| remove HOST:PORT]
+%PY% tools\auto_run.py --relay %2 %3 %4
 goto :DONE
 
 :CUSTOM

@@ -20,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -163,6 +164,11 @@ class MainActivity : Activity() {
                     Adbd.MISSING -> getString(R.string.adbd_missing, adbdPort)
                 }
             )
+            .put("relays", JSONArray().also { arr ->
+                PairStore.relays(this).forEach {
+                    arr.put(JSONObject().put("address", it.address).put("hasKey", it.key.isNotEmpty()))
+                }
+            })
             .put("showBattery", !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
         js("App.render($state)")
     }
@@ -184,10 +190,57 @@ class MainActivity : Activity() {
             "battery" to R.string.battery,
             "how_to_title" to R.string.how_to_title,
             "how_to" to R.string.how_to,
+            "relays_title" to R.string.relays_title,
+            "relays_hint" to R.string.relays_hint,
+            "relays_empty" to R.string.relays_empty,
+            "relay_key_hint" to R.string.relay_key_hint,
+            "relay_add" to R.string.relay_add,
+            "relay_remove" to R.string.relay_remove,
+            "relay_key_set" to R.string.relay_key_set,
         )
         val texts = JSONObject().put("lang", resources.configuration.locales[0].language)
         keys.forEach { (k, id) -> texts.put(k, getString(id)) }
         js("App.i18n($texts)")
+    }
+
+    // ---------- власні relay-сервери ----------
+
+    private fun addRelay(address: String, key: String) {
+        val server = try {
+            RelayServer.parse(address, key)
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, getString(R.string.relay_invalid, e.message ?: ""), Toast.LENGTH_LONG).show()
+            return
+        }
+        PairStore.saveRelays(this, PairStore.relays(this).filterNot { it.sameServer(server) } + server)
+        js("App.relayAdded()")
+        relaysChanged()
+        Thread {
+            val err = TunnelClient.probeRelay(server)
+            runOnUiThread {
+                val text = if (err == null) getString(R.string.relay_ok, server.address)
+                           else getString(R.string.relay_fail, server.address, err)
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun removeRelay(address: String) {
+        val list = PairStore.relays(this)
+        val kept = list.filterNot { it.address == address }
+        if (kept.size == list.size) return
+        PairStore.saveRelays(this, kept)
+        Toast.makeText(this, getString(R.string.relay_removed, address), Toast.LENGTH_SHORT).show()
+        relaysChanged()
+    }
+
+    /** Тунель уже працює — перезапустити, щоб він підхопив новий список серверів. */
+    private fun relaysChanged() {
+        if (StatusBus.current.state != StatusBus.State.STOPPED) {
+            TunnelService.stop(this)
+            TunnelService.start(this)
+        }
+        render(StatusBus.current)
     }
 
     // ---------- оновлення програми ----------
@@ -320,6 +373,12 @@ class MainActivity : Activity() {
         fun savePairing(link: String) {
             runOnUiThread { this@MainActivity.savePairing(link) }
         }
+
+        @JavascriptInterface
+        fun addRelay(address: String, key: String) = runOnUiThread { this@MainActivity.addRelay(address, key) }
+
+        @JavascriptInterface
+        fun removeRelay(address: String) = runOnUiThread { this@MainActivity.removeRelay(address) }
 
         @JavascriptInterface
         fun copy(text: String) = runOnUiThread {

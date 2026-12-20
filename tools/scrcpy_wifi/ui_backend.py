@@ -17,6 +17,7 @@ import threading
 import time
 
 from . import settings
+from .relay import RelayStore, format_address as format_relay, probe as probe_relay
 from .adb import (adb_connect_fast, adb_devices, adb_pair_verify, explain_connect_failure,
                   explain_pair_failure, get_device_display_name)
 from .common import DEFAULT_ADB_PORT, ROOT, _split_serial, log
@@ -77,6 +78,7 @@ class UiSession:
         self.busy = set()            # IP, до яких зараз іде підключення
         self.update_release = None   # остання знайдена версія на GitHub (fetch_release_info)
         self.updating = False        # оновлення вже качається
+        self._relay_state = {}       # адреса relay -> {'state': ok/error/checking, 'msg'}
 
     # ---------------- події ----------------
 
@@ -287,9 +289,50 @@ class UiSession:
             self.install_update()
         elif kind == "phone-app-update":
             self._spawn(self.update_phone_app, cmd["ip"].strip())
+        elif kind == "relay-list":
+            self.send_relays(probe_all=True)
+        elif kind == "relay-add":
+            self.add_relay(str(cmd.get("address", "")), str(cmd.get("key", "")))
+        elif kind == "relay-remove":
+            RelayStore().remove(str(cmd.get("address", "")))
+            self.send_relays()
         elif kind == "close":
             return "close"
         return None
+
+    # ---------------- власні relay-сервери (віддалений режим) ----------------
+
+    def send_relays(self, probe_all=False):
+        """Список relay для вікна; probe_all — ще й перевірити кожен у фоні."""
+        relays = RelayStore().list()
+        out = []
+        for r in relays:
+            addr = format_relay(r, False)
+            st = self._relay_state.get(addr, {"state": "unknown", "msg": ""})
+            out.append({"address": addr, "hasKey": bool(r["key"]), **st})
+        self.send("relays", out)
+        if probe_all:
+            for r in relays:
+                self._probe_relay(r)
+
+    def _probe_relay(self, r):
+        addr = format_relay(r, False)
+        self._relay_state[addr] = {"state": "checking", "msg": ""}
+
+        def run():
+            ok, msg = probe_relay(r)
+            self._relay_state[addr] = {"state": "ok" if ok else "error", "msg": msg}
+            self.send_relays()
+        threading.Thread(target=run, daemon=True).start()
+
+    def add_relay(self, address, key):
+        try:
+            r = RelayStore().add(address, key)
+        except ValueError as e:
+            self.send("relays-error", str(e))
+            return
+        self._probe_relay(r)
+        self.send_relays()
 
     # ---------------- оновлення з GitHub Releases ----------------
 

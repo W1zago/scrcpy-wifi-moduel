@@ -33,6 +33,7 @@ It works in three situations:
 | Same Wi-Fi as the PC | ADB over TCP in the local network (mDNS discovery, pairing code) | `START.bat` |
 | Any other network (mobile data, another Wi-Fi) | Tailscale: `adb connect 100.x.y.z:5555`, no server or router setup | `START.bat remote` |
 | Any network, without Tailscale | 🧪 Tunnel app on the phone dials the PC (in development, not in releases yet) | `START.bat remote --tunnel-app` |
+| Any network, PC behind CGNAT, no Tailscale | 🧪 Tunnel app through **your own** relay server (a small script on your VPS) | `START.bat relay add HOST:PORT KEY` |
 
 The C++ "virtual USB cable" (`src/`) is a separate **experimental** proof of concept and is not
 used for mirroring.
@@ -47,6 +48,7 @@ used for mirroring.
 - 📊 **Adaptive Streaming & Telemetry**: Dynamic network analysis (ping, jitter, loss measurement) that auto-adjusts bitrate, resolution, and frame rates for Wi-Fi hotspots or unstable networks.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
+- 🛰️ **Your own relay (in development)**: Behind CGNAT the tunnel app can go through a relay server that *you* run (`tools/relay_server.py`, one file, no dependencies). There is no public server. The relay only sees encrypted bytes. Add servers in the PC window and in the phone app.
 - 📲 **Tunnel App (in development)**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is not finished and is **not included in releases** yet; you can build it yourself from `android/`.
 - 📦 **Installers and archives**: Each release has a Windows installer (`setup.exe`), a Linux installer (`.run`) and plain archives (`.zip` / `.tar.gz`) if you'd rather unpack it yourself.
 - ⬆️ **In-app updates**: The window checks GitHub Releases on start and installs a new version in one click.
@@ -139,6 +141,11 @@ flowchart LR
     subgraph APP ["--tunnel-app: reverse tunnel"]
         direction LR
         P2["Phone<br/>adbd :5555<br/>tunnel app"] -->|"TLS, phone dials the PC :29555"| C2["PC launcher<br/>127.0.0.1:15555<br/>adb + scrcpy"]
+    end
+    subgraph RL ["--tunnel-app + your own relay"]
+        direction LR
+        P3["Phone<br/>tunnel app"] -->|"TCP out"| R3["Your relay<br/>relay_server.py on your VPS"]
+        C3["PC launcher"] -->|"TCP out"| R3
     end
 ```
 
@@ -292,14 +299,48 @@ The app is not finished and is not published in releases yet; to try it, build i
 Android app (`android/`) connects **to the PC** over TLS (PC certificate pinned in the app, plus a
 per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this the PC must be
 reachable from the internet on TCP `29555`: enable UPnP on the router, or forward the port and pass
-`--tunnel-host <public IP or DDNS>`. This does not work behind CGNAT. `remote-pair --tunnel-app`
+`--tunnel-host <public IP or DDNS>`. Behind CGNAT this direct path does not work: use your own relay (below). `remote-pair --tunnel-app`
 installs the APK it finds in `android/app/build/outputs/apk/` over ADB.
 ```bash
 START.bat remote-pair --tunnel-app
 START.bat remote --tunnel-app        # then tap "Connect" in the app
 ```
 Protocol: `tools/scrcpy_wifi/tunnel.py`. Interop check of the Kotlin client against the Python
-server: `python tests/python/interop_tunnel.py` (needs JDK 17 + Android SDK).
+server: `python tests/python/interop_tunnel.py` (needs JDK 17 + Android SDK), and through a relay:
+`python tests/python/interop_tunnel.py --relay`.
+
+**Your own relay server (for a PC behind CGNAT).**
+This project has **no public server**, and it will not get one. If the phone cannot reach your PC
+directly, run a small relay on a server **you** control (any cheap VPS with a public IP). The PC and
+the phone both connect *out* to it, and the relay joins them. The tunnel's TLS goes end to end
+between the phone and the PC (the phone still checks the PC certificate). The relay only passes
+encrypted bytes along. It cannot see the screen, the keys or adb.
+
+1. On the server (Python 3.8+, no dependencies, copy just this one file):
+   ```bash
+   python3 relay_server.py --port 29556 --key MyLongPassword
+   ```
+   Open TCP `29556` in the server's firewall. To keep it running, use a systemd unit like this one:
+   ```ini
+   # /etc/systemd/system/scrcpy-relay.service
+   [Service]
+   ExecStart=/usr/bin/python3 /opt/scrcpy-relay/relay_server.py --port 29556 --key MyLongPassword
+   Restart=always
+   DynamicUser=yes
+   [Install]
+   WantedBy=multi-user.target
+   ```
+2. Add it on the PC: in the window open **Your own servers (relay)** and enter `host:29556` and the
+   password, or run `START.bat relay add my-vps.example.com:29556 MyLongPassword`
+   (`START.bat relay` lists and checks them, `START.bat relay remove HOST:PORT` deletes one).
+3. Add it on the phone: run `remote-pair --tunnel-app` again (the pairing link carries the list),
+   or type the same address and password in the app under **Your own servers (relay)**.
+4. `START.bat remote --tunnel-app` as usual. The phone tries the PC directly first, then your relays.
+
+Without `--key` anyone who knows the address can use your relay to pass traffic (but cannot get
+into your phone or PC), so set a password. The key travels in plain text to the relay, so pick one
+you use nowhere else. Relay protocol: `tools/relay_server.py` (server), `tools/scrcpy_wifi/relay.py`
+(PC side).
 
 ---
 
@@ -572,7 +613,8 @@ scrcpy-wifi-module/
 ├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
 ├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI,
 │                       #   unlock.py, hidden.py, remote mode: remote.py, tailscale.py, tunnel.py, upnp.py,
-│                       #   selfcert.py) + updater.py (in-app updates from GitHub Releases)
+│                       #   selfcert.py, relay.py) + updater.py (in-app updates from GitHub Releases)
+│                       #   + relay_server.py (your own relay for remote mode, runs on your VPS)
 ├── scripts/            # Setup and release scripts (setup_windows.ps1, setup_linux.sh, package_release.py, build_installer.py)
 ├── installer/          # Installer sources: Inno Setup script (Windows) and the self-extracting .run header (Linux)
 ├── .github/workflows/  # Release CI on version tags: tests, Windows + Linux archives and installers

@@ -135,6 +135,24 @@
       </div>
     </section>
 
+    <!-- Власні relay-сервери (свій VPS користувача; публічного немає) -->
+    <section class="card-in bg-surface-container border border-outline-variant rounded-xl p-space-md soft-shadow flex flex-col gap-space-sm">
+      <div class="flex items-center justify-between">
+        <h2 class="text-title-md text-on-surface" data-i18n="relays_title">Власні сервери (relay)</h2>
+        <span class="material-symbols-outlined text-on-surface-variant text-[20px]">dns</span>
+      </div>
+      <p class="text-body-sm text-on-surface-variant" data-i18n="relays_hint"></p>
+      <div id="relay-list" class="flex flex-col gap-space-xs"></div>
+      <p id="relay-empty" class="hidden text-body-sm text-on-surface-variant" data-i18n="relays_empty"></p>
+      <input id="relay-address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="my-vps.example.com:29556"
+             class="w-full min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+      <div class="flex gap-space-sm">
+        <input id="relay-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="пароль (якщо є)"
+               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+        <button id="relay-add-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="relay_add">Додати</button>
+      </div>
+    </section>
+
     <!-- Робота у фоні -->
     <button id="battery-btn" type="button" class="hidden card-in w-full bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-space-md py-3 items-center justify-between transition-colors duration-150">
       <span class="flex items-center gap-space-sm">

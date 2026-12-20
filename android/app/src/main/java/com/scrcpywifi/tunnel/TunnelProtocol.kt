@@ -45,6 +45,71 @@ object TunnelProtocol {
     }
 }
 
+/**
+ * Власний relay-сервер (tools/relay_server.py, користувач запускає його сам на своєму VPS).
+ * Формат як у tools/scrcpy_wifi/relay.py: "host", "host:port", "[v6]:port", "key@host:port".
+ */
+data class RelayServer(val host: String, val port: Int, val key: String = "") {
+    /** Адреса без пароля — для показу і як ідентифікатор. */
+    val address: String get() = if (host.contains(":")) "[$host]:$port" else "$host:$port"
+
+    fun format(): String = if (key.isNotEmpty()) "$key@$address" else address
+
+    fun sameServer(o: RelayServer) = host.equals(o.host, ignoreCase = true) && port == o.port
+
+    companion object {
+        const val DEFAULT_PORT = 29556
+        private val KEY_RE = Regex("^[A-Za-z0-9._~-]{0,128}$")
+
+        fun parse(text: String, keyArg: String = ""): RelayServer {
+            var s = text.trim()
+            for (prefix in listOf("tcp://", "relay://")) {
+                if (s.lowercase().startsWith(prefix)) s = s.substring(prefix.length)
+            }
+            s = s.trimEnd('/')
+            var key = keyArg.trim()
+            if (s.contains("@")) {
+                val at = s.lastIndexOf('@')
+                if (key.isEmpty()) key = s.substring(0, at)
+                s = s.substring(at + 1)
+            }
+            var portText = DEFAULT_PORT.toString()
+            val host: String
+            if (s.startsWith("[")) {
+                val end = s.indexOf(']')
+                require(end > 0) { "bad IPv6 address" }
+                host = s.substring(1, end)
+                val rest = s.substring(end + 1)
+                if (rest.isNotEmpty()) {
+                    require(rest.startsWith(":")) { "bad address" }
+                    portText = rest.substring(1)
+                }
+            } else if (s.count { it == ':' } == 1) {
+                host = s.substringBefore(':')
+                portText = s.substringAfter(':')
+            } else {
+                host = s
+            }
+            val port = portText.toIntOrNull() ?: throw IllegalArgumentException("bad port")
+            require(host.isNotBlank() && host.none { it in " /,@?#" }) { "bad host" }
+            require(port in 1..65535) { "bad port" }
+            require(KEY_RE.matches(key)) { "the key may contain only letters, digits and . _ ~ -" }
+            return RelayServer(host.trim(), port, key)
+        }
+
+        fun parseList(text: String): List<RelayServer> =
+            text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                .mapNotNull { runCatching { parse(it) }.getOrNull() }
+
+        fun formatList(list: List<RelayServer>): String = list.joinToString(",") { it.format() }
+
+        /** Кімната на relay: з відбитку сертифіката ПК — так само рахує ПК (relay.room_for). */
+        fun roomFor(fingerprint: String): String =
+            TunnelProtocol.sha256Hex("scrcpy-wifi-relay/1|${fingerprint.lowercase()}".toByteArray(Charsets.UTF_8))
+                .substring(0, 32)
+    }
+}
+
 /** Дані спарювання з посилання scrcpywifi://pair?... */
 data class PairConfig(
     val hosts: List<String>,
@@ -54,11 +119,13 @@ data class PairConfig(
     val secret: String,
     val pcName: String,
     val adbdPort: Int,
+    val relays: List<RelayServer> = emptyList(),
 ) {
     fun toLink(): String {
         fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
         return "scrcpywifi://pair?v=${TunnelProtocol.VERSION}&h=${enc(hosts.joinToString(","))}" +
-            "&p=$port&fp=$fingerprint&d=${enc(dev)}&k=${enc(secret)}&n=${enc(pcName)}&a=$adbdPort"
+            "&p=$port&fp=$fingerprint&d=${enc(dev)}&k=${enc(secret)}&n=${enc(pcName)}&a=$adbdPort" +
+            (if (relays.isNotEmpty()) "&r=${enc(RelayServer.formatList(relays))}" else "")
     }
 
     companion object {
@@ -74,7 +141,8 @@ data class PairConfig(
             val fp = (q["fp"] ?: "").lowercase()
             val dev = q["d"] ?: ""
             val secret = q["k"] ?: ""
-            require(hosts.isNotEmpty()) { "no PC address" }
+            val relays = RelayServer.parseList(q["r"] ?: "")
+            require(hosts.isNotEmpty() || relays.isNotEmpty()) { "no PC address" }
             require(port in 1..65535) { "bad port" }
             require(fp.length == 64 && fp.all { it in "0123456789abcdef" }) { "bad certificate fingerprint" }
             require(dev.isNotEmpty()) { "no device id" }
@@ -87,6 +155,7 @@ data class PairConfig(
                 secret = secret,
                 pcName = q["n"] ?: "",
                 adbdPort = q["a"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 5555,
+                relays = relays,
             )
         }
     }
