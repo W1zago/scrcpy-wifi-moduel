@@ -32,7 +32,7 @@ It works in three situations:
 |---|---|---|
 | Same Wi-Fi as the PC | ADB over TCP in the local network (mDNS discovery, pairing code) | `START.bat` |
 | Any other network (mobile data, another Wi-Fi) | Tailscale: `adb connect 100.x.y.z:5555`, no server or router setup | `START.bat remote` |
-| Any network, without Tailscale | 🧪 Tunnel app on the phone dials the PC (in development, not in releases yet) | `START.bat remote --tunnel-app` |
+| Any network, without Tailscale | 🧪 Tunnel app on the phone dials the PC (PC must be reachable from the internet) | `START.bat remote --tunnel-app` |
 | Any network, PC behind CGNAT, no Tailscale | 🧪 Tunnel app through **your own** relay server (a small script on your VPS) | `START.bat relay add HOST:PORT KEY` |
 
 The C++ "virtual USB cable" (`src/`) is a separate **experimental** proof of concept and is not
@@ -48,9 +48,9 @@ used for mirroring.
 - 📊 **Adaptive Streaming & Telemetry**: Dynamic network analysis (ping, jitter, loss measurement) that auto-adjusts bitrate, resolution, and frame rates for Wi-Fi hotspots or unstable networks.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
-- 🛰️ **Your own relay (in development)**: Behind CGNAT the tunnel app can go through a relay server that *you* run (`tools/relay_server.py`, one file, no dependencies). There is no public server. The relay only sees encrypted bytes. Add servers in the PC window and in the phone app.
-- 📲 **Tunnel App (in development)**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is not finished and is **not included in releases** yet; you can build it yourself from `android/`.
-- 📦 **Installers and archives**: Each release has a Windows installer (`setup.exe`), a Linux installer (`.run`) and plain archives (`.zip` / `.tar.gz`) if you'd rather unpack it yourself.
+- 🛰️ **Your own relay (experimental)**: Behind CGNAT the tunnel app can go through a relay server that *you* run (`tools/relay_server.py`, one file, no dependencies). There is no public server. The relay only sees encrypted bytes. Add servers in the PC window and in the phone app.
+- 📲 **Tunnel App (experimental)**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release file (`scrcpy-wifi-tunnel.apk`); `remote-pair --tunnel-app` downloads it and installs it over ADB when needed, and the PC window offers to update it.
+- 📦 **Installers and archives**: Each release has a Windows installer (`setup.exe`), a Linux installer (`.run`), plain archives (`.zip` / `.tar.gz`) if you'd rather unpack it yourself, and the phone app (`.apk`).
 - ⬆️ **In-app updates**: The window checks GitHub Releases on start and installs a new version in one click.
 - 🪟 **No console window**: On Windows the program starts hidden and writes its log to `logs\`. Only one copy runs at a time: a second click brings the open window to the front.
 - 🔓 **Remote Unlock**: Wake and unlock a locked phone from the PC (PIN, password, a pattern drawn with the mouse with per-phone grid calibration, or a plain swipe; stored DPAPI-encrypted).
@@ -293,14 +293,14 @@ no open ports, and it works behind CGNAT as well.
 - If no direct path through the NAT can be found, Tailscale relays the traffic through its
   DERP servers. It still works, just with a bit more latency. The launcher shows which path is used.
 
-**Alternative without Tailscale: the tunnel app (`--tunnel-app`) — in development.**
-The app is not finished and is not published in releases yet; to try it, build it yourself
-(`cd android && ./gradlew assembleDebug`, needs JDK 17 + Android SDK). A small
+**Alternative without Tailscale: the tunnel app (`--tunnel-app`) — experimental.** A small
 Android app (`android/`) connects **to the PC** over TLS (PC certificate pinned in the app, plus a
 per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this the PC must be
 reachable from the internet on TCP `29555`: enable UPnP on the router, or forward the port and pass
-`--tunnel-host <public IP or DDNS>`. Behind CGNAT this direct path does not work: use your own relay (below). `remote-pair --tunnel-app`
-installs the APK it finds in `android/app/build/outputs/apk/` over ADB.
+`--tunnel-host <public IP or DDNS>`. Behind CGNAT this direct path does not work: use your own relay (below). The app is a separate release file,
+`scrcpy-wifi-tunnel.apk`: `remote-pair --tunnel-app` installs it over ADB, downloading it from the
+latest release into `build/tunnel/` if needed (a local build in `android/app/build/outputs/apk/`
+is used first). You can also download the APK on the phone and install it by hand.
 ```bash
 START.bat remote-pair --tunnel-app
 START.bat remote --tunnel-app        # then tap "Connect" in the app
@@ -356,6 +356,7 @@ Get the latest version from the **[Releases page](https://github.com/W1zago/scrc
 | `scrcpy-wifi-module-win64.zip` | Windows archive: unpack anywhere and run `START.bat` |
 | `scrcpy-wifi-module-linux-installer.run` | **Linux installer**: `sh scrcpy-wifi-module-linux-installer.run` (see [7. Linux](#7-linux-debianubuntu-and-arch)) |
 | `scrcpy-wifi-module-linux.tar.gz` | Linux archive: unpack anywhere and run `./START.sh` |
+| `scrcpy-wifi-tunnel.apk` | 🧪 Phone app for remote mode without Tailscale (`--tunnel-app`). Optional: `remote-pair --tunnel-app` installs it for you |
 
 Every option is the same program: the installers only unpack it, add shortcuts and an uninstaller.
 The in-app updater works for all of them.
@@ -440,10 +441,10 @@ Installed with `setup.exe` or the `.run` installer? The same updater works there
 or simply run the newer installer over the old install: your paired phones and
 settings (`build/`) are kept.
 
-**Phone app (remote mode, in development):** when a release contains the
-`scrcpy-wifi-tunnel.apk` file, the window offers to update an older app on a phone
-connected over ADB. The tunnel app is not published in releases yet, so for now
-there is nothing to update.
+**Phone app (remote mode):** if a phone connected over ADB has an older
+`scrcpy-wifi tunnel` app, the window offers to update it — installed over ADB,
+nothing to tap on the phone. The app on the phone also checks for updates
+itself (card at the top; tap the version in the footer to check again).
 
 Or run the updater from the console:
 
@@ -478,14 +479,14 @@ It creates the key in `%USERPROFILE%\.scrcpy-wifi\signing\`, writes
 it as GitHub Actions secrets. **Back up both files.** The APK version comes from
 `VERSION` (the release tag must match it). Phones with an app built before the
 fixed key need one uninstall + install (pairing is redone once). The release
-workflow does not build the APK while the app is unfinished.
+workflow builds the APK, runs its unit tests and attaches it to the release.
 
 **For maintainers — making a release.** Set the new version in `VERSION`
 (and `ui/package.json`), commit, then push a matching tag:
 
 ```bash
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.2.2
+git push origin v1.2.2
 ```
 
 `.github/workflows/release.yml` runs the C++ and Python tests on Windows and Linux,
@@ -608,7 +609,7 @@ For minimum latency and high-framerate performance:
 
 ```text
 scrcpy-wifi-module/
-├── android/            # Phone app for remote mode without Tailscale (reverse tunnel, Kotlin) — in development
+├── android/            # Phone app for remote mode without Tailscale (reverse tunnel, Kotlin) (release file scrcpy-wifi-tunnel.apk)
 ├── src/                # Experimental C++ virtual USB bridge (agent_receiver / agent_sender)
 ├── ui/                 # CyberDeck Electron window (phone list, recent devices, quality)
 ├── tools/              # auto_run.py entry point + scrcpy_wifi/ package (adb, mDNS, discovery, UI backend, CLI,
