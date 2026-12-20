@@ -65,7 +65,9 @@ class ApplyScriptTest(unittest.TestCase):
         script = updater.write_apply_script("/tmp/staging", "9.9.9")
         try:
             text = script.read_text(encoding="utf-8")
-            self.assertNotIn("START_UI", text)
+            # Linux script legitimately mentions START_UI.sh in its chmod line,
+            # so look for the relaunch command itself, not the launcher name.
+            self.assertNotIn('start ""' if os.name == "nt" else "setsid", text)
             self.assertNotIn("WAITPID" if os.name == "nt" else "kill -0", text)
         finally:
             script.unlink()

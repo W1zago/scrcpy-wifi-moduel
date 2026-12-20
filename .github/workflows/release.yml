@@ -1,8 +1,8 @@
 name: release
 
-# Release for Windows + Linux. Trigger: push a version tag, e.g. v1.3.0
-#   git tag v1.3.0
-#   git push origin v1.3.0
+# Release for Windows + Linux. Trigger: push a version tag, e.g. v1.2.1
+#   git tag v1.2.1
+#   git push origin v1.2.1
 # The workflow builds C++ binaries on both OSes, runs the tests, packs them with
 # the Python tools / launchers / UI sources and publishes a GitHub Release with:
 #   scrcpy-wifi-module-win64.zip              (archive, used by the in-app updater)

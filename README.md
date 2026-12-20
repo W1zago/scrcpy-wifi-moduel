@@ -444,8 +444,8 @@ release while the app is unfinished.
 (and `ui/package.json`), commit, then push a matching tag:
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 `.github/workflows/release.yml` runs the C++ and Python tests on Windows and Linux,
