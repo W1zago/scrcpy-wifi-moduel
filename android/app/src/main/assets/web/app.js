@@ -9,7 +9,7 @@
   const M = window.Motion || null;
   const setNum = (el, text) => (M ? M.countText(el, text) : (el.textContent = text));
   if (M) {
-    M.clickSpark('#copy-btn, #save-pair-btn');
+    M.clickPulse('#copy-btn, #save-pair-btn');
     M.blurText($('app-title'));
     M.staggerCards();
   }

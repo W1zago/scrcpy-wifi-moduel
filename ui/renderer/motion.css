@@ -4,16 +4,6 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Click Spark: шар для іскор над усім, не ловить кліки */
-.spark-layer {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-  z-index: 9999;
-}
-
 /* Spotlight Card: ледь помітне світло і підсвічена рамка біля курсора */
 .spotlight {
   position: relative;

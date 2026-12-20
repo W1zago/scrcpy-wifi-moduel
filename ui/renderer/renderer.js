@@ -8,7 +8,7 @@
   // Анімації (motion.js, порти з reactbits.dev); без motion.js усе працює як раніше
   const M = window.Motion || null;
   if (M) {
-    M.clickSpark('.connect-btn, .recent-connect-btn, #manual-connect-btn');
+    M.clickPulse('.connect-btn, .recent-connect-btn, #manual-connect-btn');
     M.spotlight('#device-list > div, #recent-list > div, #phone-app-section > div, #manual-section');
     M.blurText(document.getElementById('app-title'));
     M.staggerCards();

@@ -1,6 +1,6 @@
 // Анімації інтерфейсу — мінімалістичні ванільні порти з React Bits (reactbits.dev),
 // у тій самій манері, що й у проєкті AIBridge: короткі (0.2–0.3 с) появи з легким зсувом,
-// ледь помітна пляма світла на картках, іскри лише на одній-двох ключових кнопках.
+// ледь помітна пляма світла на картках, тонке кільце від натиснутої ключової кнопки.
 // Спільний файл для ПК (ui/renderer) і телефона (копіюється npm run build:android).
 // Без залежностей; при prefers-reduced-motion усе вмикається миттєво, без руху.
 (() => {
@@ -8,54 +8,17 @@
   const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 
-  // ---------- Click Spark: іскри при натисканні — тільки на вибраних кнопках ----------
-  function clickSpark(selector, { color = 'rgb(141,211,203)', count = 7, radius = 22, size = 9, duration = 420 } = {}) {
+  // ---------- Click Pulse: від кнопки один раз розходиться тонке бліде кільце ----------
+  // Мінімалістична відповідь на натискання (замість іскор): форма кнопки, без шару поверх вікна.
+  function clickPulse(selector, { color = '141 211 203', spread = 5, duration = 450 } = {}) {
     if (reduced || !selector) return;
-    const canvas = document.createElement('canvas');
-    canvas.className = 'spark-layer';
-    document.body.appendChild(canvas);
-    const ctx = canvas.getContext('2d');
-    let sparks = [];
-    let raf = 0;
-    let dpr = 1;
-
-    function fit() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(window.innerWidth * dpr);
-      canvas.height = Math.round(window.innerHeight * dpr);
-    }
-    fit();
-    window.addEventListener('resize', fit);
-
-    function frame(now) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      sparks = sparks.filter((s) => now - s.t0 < duration);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      for (const s of sparks) {
-        const p = easeOut((now - s.t0) / duration);
-        const dist = p * radius;
-        const len = size * (1 - p);
-        const cx = Math.cos(s.a);
-        const cy = Math.sin(s.a);
-        ctx.beginPath();
-        ctx.moveTo(s.x + cx * dist, s.y + cy * dist);
-        ctx.lineTo(s.x + cx * (dist + len), s.y + cy * (dist + len));
-        ctx.stroke();
-      }
-      raf = sparks.length ? requestAnimationFrame(frame) : 0;
-    }
-
     document.addEventListener('click', (e) => {
-      const target = e.target.closest && e.target.closest(selector);
-      if (!target || target.disabled) return;
-      const t0 = performance.now();
-      for (let i = 0; i < count; i++) {
-        sparks.push({ x: e.clientX, y: e.clientY, a: (Math.PI * 2 * i) / count, t0 });
-      }
-      if (!raf) raf = requestAnimationFrame(frame);
+      const btn = e.target.closest && e.target.closest(selector);
+      if (!btn || btn.disabled || !btn.animate) return;
+      btn.animate([
+        { boxShadow: `0 0 0 0 rgb(${color} / 0.35)` },
+        { boxShadow: `0 0 0 ${spread}px rgb(${color} / 0)` },
+      ], { duration, easing: EASE });
     });
   }
 
@@ -227,5 +190,5 @@
     });
   }
 
-  window.Motion = { reduced, clickSpark, spotlight, countText, blurText, staggerCards, growFrom, collapse, fadeOut, reveal };
+  window.Motion = { reduced, clickPulse, spotlight, countText, blurText, staggerCards, growFrom, collapse, fadeOut, reveal };
 })();
