@@ -16,6 +16,14 @@
   // Картки недавніх, що вже з'являлись: при перемальовуванні не анімуємо їх знову
   const seenRecent = new Set();
 
+  // Показати / сховати блок (hidden <-> flex) плавно, щоб розмітка під ним не стрибала
+  function toggleBlock(el, show) {
+    if (!el) return;
+    if (M) { M.reveal(el, show); return; }
+    el.classList.toggle('hidden', !show);
+    el.classList.toggle('flex', show);
+  }
+
   // Плавно згорнути панель розблокування, потім закрити її і перемалювати список
   function closePin(ip, after) {
     const panel = document.querySelector(`#recent-list .pin-panel[data-ip="${CSS.escape(ip)}"]`);
@@ -25,6 +33,7 @@
 
   // Стан застосунку
   let devices = [];
+  let scanning = true; // бекенд починає скан сам при старті
   let toastTimeout = null;
   // Непідписані (живі IP без даних ADB) сховані, поки юзер не попросить
   let showUnsigned = false;
@@ -36,10 +45,11 @@
   const patternSeq = {};  // ip -> намальовані точки, напр. '14789'
 
   // Сітка графічного ключа 3x3: точки як на клавіатурі телефону (1 2 3 / 4 5 6 / 7 8 9)
-  const PAT_SIZE = 156;
+  const PAT_SIZE = 126;
+  const PAT_STEP = PAT_SIZE / 3;
   const patXY = (n) => {
     const i = n - 1;
-    return [26 + (i % 3) * 52, 26 + Math.floor(i / 3) * 52];
+    return [PAT_STEP / 2 + (i % 3) * PAT_STEP, PAT_STEP / 2 + Math.floor(i / 3) * PAT_STEP];
   };
   function patternSvg(ip, seq) {
     const pts = seq.split('').map(Number).map(patXY);
@@ -49,7 +59,7 @@
     const dots = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => {
       const [x, y] = patXY(n);
       const on = seq.includes(String(n));
-      return `<circle cx="${x}" cy="${y}" r="${on ? 9 : 6}" class="${on ? 'fill-primary' : 'fill-outline-variant'}"/>`;
+      return `<circle cx="${x}" cy="${y}" r="${on ? 8 : 5}" class="${on ? 'fill-primary' : 'fill-outline-variant'}"/>`;
     }).join('');
     return `<svg class="pattern-pad cursor-pointer touch-none shrink-0 rounded-lg bg-surface-container-high border border-outline-variant" data-ip="${ip}"
                  width="${PAT_SIZE}" height="${PAT_SIZE}" viewBox="0 0 ${PAT_SIZE} ${PAT_SIZE}">${line}${dots}</svg>`;
@@ -65,7 +75,7 @@
       const y = (ev.clientY - r.top) * PAT_SIZE / r.height;
       for (let n = 1; n <= 9; n++) {
         const [px, py] = patXY(n);
-        if ((x - px) ** 2 + (y - py) ** 2 <= 20 * 20) return n;
+        if ((x - px) ** 2 + (y - py) ** 2 <= 17 * 17) return n;
       }
       return 0;
     };
@@ -112,7 +122,7 @@
     const label = document.getElementById('quality-label');
     if (!dd || !btn || !menu || !qualitySelect) return;
     const opts = Array.from(qualitySelect.options);
-    const labelOf = (o) => (/^Якість/.test(o.text) ? o.text : `Якість: ${o.text.toLowerCase()}`);
+    const labelOf = (o) => `Якість: ${o.text.toLowerCase()}`;
     menu.innerHTML = opts.map((o) => `
       <button type="button" role="option" class="dd-item text-label-md" data-value="${o.value}">
         <span>${escapeHtml(o.text)}</span><span class="dd-check material-symbols-outlined">check</span>
@@ -177,15 +187,13 @@
     if (!banner) return;
     document.getElementById('error-title').textContent = title;
     document.getElementById('error-text').textContent = text || '';
-    banner.classList.remove('hidden');
-    banner.classList.add('flex');
+    toggleBlock(banner, true);
   }
 
   function hideError() {
     const banner = document.getElementById('error-banner');
     if (!banner) return;
-    banner.classList.add('hidden');
-    banner.classList.remove('flex');
+    toggleBlock(banner, false);
   }
   document.getElementById('error-close')?.addEventListener('click', hideError);
 
@@ -203,13 +211,10 @@
     const list = document.getElementById('recent-list');
     if (!section || !list) return;
     if (!recent.length) {
-      section.classList.add('hidden');
-      section.classList.remove('flex');
-      list.innerHTML = '';
+      // Список не чистимо: секція згортається разом зі старим вмістом, а не стрибком
+      toggleBlock(section, false);
       return;
     }
-    section.classList.remove('hidden');
-    section.classList.add('flex');
     // Висоти відкритих панелей до перемальовування — щоб зміна була плавною, а не стрибком
     const panelH = {};
     list.querySelectorAll('.pin-panel').forEach((el) => { panelH[el.dataset.ip] = el.getBoundingClientRect().height; });
@@ -246,7 +251,7 @@
                 <div class="flex items-center gap-space-xs flex-wrap">
                   <button class="pattern-clear-btn ${btnGhost}" data-ip="${d.ip}">Очистити</button>${cancelBtn}${okBtn}
                 </div>
-                <div class="flex flex-col gap-1 mt-space-xs p-space-sm rounded-lg bg-surface-container-high border border-outline-variant">
+                <div class="flex flex-col gap-1 pt-space-xs border-t border-outline-variant">
                   <span class="text-label-sm text-on-surface-variant">${gridState}</span>
                   <div class="flex items-center gap-space-xs flex-wrap">
                     <button class="pattern-calibrate-btn ${btnGhost} flex items-center gap-1" data-ip="${d.ip}" title="На телефоні торкнетесь лівої верхньої і правої нижньої точки"><span class="material-symbols-outlined text-[16px]">crop_free</span>Калібрувати</button>
@@ -284,30 +289,44 @@
       const fresh = !seenRecent.has(raw.ip);
       seenRecent.add(raw.ip);
       return `
-        <div class="${fresh ? 'card-in ' : ''}bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
+        <div data-card-ip="${d.ip}" class="${fresh ? 'card-in ' : ''}bg-surface-container border border-outline-variant rounded-xl px-space-md py-space-sm flex flex-col gap-space-sm">
         <div class="flex items-center justify-between gap-space-sm">
           <div class="flex items-center gap-space-sm min-w-0">
             <div class="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center text-on-surface-variant shrink-0">
               <span class="material-symbols-outlined text-[18px]">smartphone</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="text-body-md font-medium text-on-surface truncate">${d.name || 'Android Device'}</span>
+              <span class="flex items-center gap-space-sm min-w-0">
+                <span class="text-body-md font-medium text-on-surface truncate">${d.name || 'Android Device'}</span>
+                <span class="recent-online hidden shrink-0 text-label-sm text-primary" title="Телефон знайдено в мережі зараз">● в мережі</span>
+              </span>
               <span class="font-mono text-mono-sm text-on-surface-variant truncate">${d.ip}:${d.port} <span class="font-sans text-label-sm">• ${escapeHtml(timeAgo(raw.last_connected))}</span></span>
             </div>
           </div>
           <div class="flex items-center gap-space-xs shrink-0">
             <button class="forget-btn px-space-sm py-1 rounded-lg text-label-md text-error hover:bg-error-container/20 transition-colors duration-150" title="Забути пристрій" data-ip="${d.ip}">Забути</button>
             ${settingsBtn}
-            <button class="unlock-btn px-space-sm py-1.5 rounded-lg border border-outline-variant text-on-surface text-label-md flex items-center gap-1 hover:bg-surface-container-high transition-colors duration-150"
+            ${open ? '' : `<button class="unlock-btn px-space-sm py-1.5 rounded-lg border border-outline-variant text-on-surface text-label-md flex items-center gap-1 hover:bg-surface-container-high transition-colors duration-150"
                     title="${raw.has_pin ? 'Розбудити й розблокувати збереженим способом' : 'Розблокувати телефон через ADB'}" data-ip="${d.ip}">
-              <span class="material-symbols-outlined text-[16px]">lock_open</span>Розблокувати</button>
+              <span class="material-symbols-outlined text-[16px]">lock_open</span>Розблокувати</button>`}
             <button class="recent-connect-btn px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-container text-label-md font-medium hover:bg-primary transition-colors duration-150"
                     data-ip="${d.ip}" data-port="${d.port}">Підключити</button>
           </div>
         </div>${pinRow}
         </div>`;
     }).join('');
-    if (M) list.querySelectorAll('.pin-panel').forEach((el) => M.growFrom(el, panelH[el.dataset.ip] || 0));
+    // Висоту секції міряємо вже з новим вмістом
+    toggleBlock(section, true);
+    updateRecentOnline();
+    list.querySelectorAll('.pin-panel').forEach((el) => {
+      const fromH = panelH[el.dataset.ip] || 0;
+      if (M) M.growFrom(el, fromH);
+      // Щойно відкрита панель могла опинитись нижче краю вікна — докрутити до неї
+      if (!fromH) {
+        const card = el.parentElement;
+        setTimeout(() => card.scrollIntoView({ block: 'nearest', behavior: M && M.reduced ? 'auto' : 'smooth' }), M ? 270 : 0);
+      }
+    });
 
     list.querySelectorAll('.unlock-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -444,22 +463,65 @@
       });
     });
     list.querySelectorAll('.forget-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const ip = e.currentTarget.dataset.ip;
-        recent = recent.filter(d => d.ip !== ip);
+      btn.addEventListener('click', (e) => forgetWithUndo(e.currentTarget.dataset.ip));
+    });
+  }
+
+  // «Забути» стирає пристрій разом зі збереженим розблокуванням і калібруванням,
+  // тому спершу лише ховаємо картку, а бекенду кажемо через UNDO_MS — якщо не скасували.
+  const UNDO_MS = 5000;
+  const pendingForget = new Map(); // ip -> { timer, dev, index }
+
+  function commitForget(ip) {
+    const p = pendingForget.get(ip);
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingForget.delete(ip);
+    if (api && api.forgetDevice) api.forgetDevice(ip);
+  }
+
+  function forgetWithUndo(ip) {
+    const index = recent.findIndex(d => d.ip === ip);
+    if (index < 0) return;
+    const dev = recent[index];
+    const timer = setTimeout(() => commitForget(ip), UNDO_MS);
+    pendingForget.set(ip, { timer, dev, index });
+    pinOpen.delete(ip);
+    const finish = () => { recent = recent.filter(d => d.ip !== ip); renderRecent(); renderDeviceList(); };
+    // Остання картка — згортаємо одразу всю секцію, а не картку, а потім заголовок
+    const card = document.querySelector(`#recent-list > [data-card-ip="${CSS.escape(ip)}"]`);
+    if (M && card && recent.length > 1) M.collapse(card, finish); else finish();
+    showToast(`${dev.name || ip} забуто`, false, {
+      label: 'Скасувати',
+      onClick: () => {
+        const p = pendingForget.get(ip);
+        if (!p) return;
+        clearTimeout(p.timer);
+        pendingForget.delete(ip);
+        if (!recent.some(d => d.ip === ip)) {
+          recent.splice(Math.min(p.index, recent.length), 0, p.dev);
+          seenRecent.delete(ip); // повернута картка з'являється знову
+        }
         renderRecent();
-        if (api && api.forgetDevice) api.forgetDevice(ip);
-      });
+        renderDeviceList();
+      },
     });
   }
 
   // Helper: Toast повідомлення
-  function showToast(text, isError = false) {
+  // action: { label, onClick } — кнопка в тості (напр. «Скасувати»), тост тоді живе довше
+  function showToast(text, isError = false, action = null) {
     const toast = document.getElementById('toast');
     const toastText = document.getElementById('toast-text');
     if (!toast || !toastText) return;
 
     toastText.textContent = text;
+    const actBtn = document.getElementById('toast-action');
+    if (actBtn) {
+      actBtn.classList.toggle('hidden', !action);
+      actBtn.onclick = action ? () => { hideToast(); action.onClick(); } : null;
+      if (action) actBtn.textContent = action.label;
+    }
     toast.firstElementChild.className = isError
       ? 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-error/40 text-error text-label-md flex items-center gap-2'
       : 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2';
@@ -468,10 +530,17 @@
     toast.classList.add('opacity-100', 'translate-y-0');
 
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => {
-      toast.classList.remove('opacity-100', 'translate-y-0');
-      toast.classList.add('opacity-0', 'translate-y-2');
-    }, 2800);
+    toastTimeout = setTimeout(hideToast, action ? UNDO_MS : 2800);
+  }
+
+  function hideToast() {
+    const toast = document.getElementById('toast');
+    if (!toast) return;
+    clearTimeout(toastTimeout);
+    toast.classList.remove('opacity-100', 'translate-y-0');
+    toast.classList.add('opacity-0', 'translate-y-2');
+    const actBtn = document.getElementById('toast-action');
+    if (actBtn) actBtn.onclick = null; // зникаючий тост не повинен ловити клік
   }
 
   // Helper: екранування HTML (дані з мережі не повинні ставати розміткою)
@@ -518,6 +587,18 @@
     return `<span class="inline-flex items-center gap-1 px-space-sm py-[2px] rounded-full border text-label-sm truncate ${styles[kind]}">${text}</span>`;
   }
 
+  // Позначка «в мережі» на картках недавніх — змінюється на місці, без перемальовування
+  // (щоб не губити відкриту панель розблокування). Порт беремо свіжий, якщо змінився.
+  function updateRecentOnline() {
+    document.querySelectorAll('#recent-list > [data-card-ip]').forEach((card) => {
+      const ip = card.dataset.cardIp;
+      const live = devices.find(d => d.ip === ip && d.kind !== 'net' && d.kind !== 'pair');
+      card.querySelector('.recent-online')?.classList.toggle('hidden', !live);
+      const btn = card.querySelector('.recent-connect-btn');
+      if (btn && live && live.port) btn.dataset.port = String(live.port);
+    });
+  }
+
   function renderDeviceList() {
     const container = document.getElementById('device-list');
     const noDevicesMsg = document.getElementById('no-devices-msg');
@@ -526,9 +607,14 @@
     const toggleBox = document.getElementById('toggle-unsigned');
     const toggleText = document.getElementById('toggle-unsigned-text');
 
-    const signed = devices.filter(d => d.kind !== 'net');
-    const unsigned = devices.filter(d => d.kind === 'net');
-    const visible = showUnsigned ? devices : signed;
+    // Телефон, що вже є в «Недавніх», тут не дублюємо: там він позначається «в мережі».
+    // Картку спарювання лишаємо — це інша дія.
+    const recentIps = new Set(recent.map(d => d.ip));
+    const shown = devices.filter(d => d.kind === 'pair' || !recentIps.has(d.ip));
+    const signed = shown.filter(d => d.kind !== 'net');
+    const unsigned = shown.filter(d => d.kind === 'net');
+    const visible = showUnsigned ? shown : signed;
+    updateRecentOnline();
 
     if (countLabel) {
       const label = signed.length ? `Знайдені пристрої (${signed.length})` : 'Знайдені пристрої';
@@ -550,6 +636,11 @@
     }
 
     if (visible.length === 0) {
+      const noText = document.getElementById('no-devices-text');
+      if (noText) {
+        noText.textContent = scanning ? 'Шукаю доступні пристрої у Wi-Fi мережі…'
+          : (devices.length ? 'Інших пристроїв не знайдено' : 'Пристроїв не знайдено. Натисніть «Пересканувати».');
+      }
       if (noDevicesMsg) noDevicesMsg.classList.remove('hidden');
       if (container) {
         container.innerHTML = '';
@@ -574,7 +665,7 @@
           <div class="${CARD}" data-kind="net">
             ${cardHead('text-on-surface-variant', 'lan', device.ip, 'порт невідомий', true)}
             <div class="flex items-center justify-between gap-space-sm pt-1">
-              ${pill('neutral', 'Знайдемо самі (~15с)')}
+              ${pill('neutral', 'Знайдемо самі (~20 с)')}
               <button class="probe-btn ${BTN_GHOST}" data-ip="${device.ip}">Знайти порти</button>
             </div>
           </div>`;
@@ -614,7 +705,7 @@
     container.querySelectorAll('.probe-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const ip = e.currentTarget.dataset.ip;
-        connectTo(ip, 0, `Шукаю порти на ${ip}... (до ~20с)`);
+        connectTo(ip, 0, `Шукаю порти на ${ip}... (~20 с)`);
       });
     });
 
@@ -661,11 +752,7 @@
     }
 
     api.onScanProgress((data) => {
-      const bar = document.getElementById('scan-progress-bar');
-      if (data && data.done) {
-        if (bar) bar.classList.remove('animate-scan-line');
-        document.getElementById('scan-spinner')?.classList.remove('animate-spin');
-      }
+      if (data && data.done) setScanning(false);
     });
 
     api.onStatus((text) => {
@@ -781,8 +868,10 @@
 
     if (api.onHistory) {
       api.onHistory((list) => {
-        recent = Array.isArray(list) ? list : [];
+        // Пристрої, які щойно «забули» (ще можна скасувати), не повертаємо в список
+        recent = (Array.isArray(list) ? list : []).filter(d => !pendingForget.has(d.ip));
         renderRecent();
+        renderDeviceList(); // список «Знайдених» залежить від недавніх
       });
     }
 
@@ -832,9 +921,7 @@
 
   function showUpdateBanner(show) {
     const b = $('update-banner');
-    if (!b) return;
-    b.classList.toggle('hidden', !show);
-    b.classList.toggle('flex', show);
+    toggleBlock(b, show);
   }
 
   function fmtMb(bytes) {
@@ -942,8 +1029,7 @@
     const box = $('phone-app-section');
     if (!box) return;
     const ips = Object.keys(phoneApps);
-    box.classList.toggle('hidden', !ips.length);
-    box.classList.toggle('flex', !!ips.length);
+    if (!ips.length) { toggleBlock(box, false); return; }
     box.innerHTML = ips.map((ip) => {
       const a = phoneApps[ip];
       return `
@@ -960,6 +1046,7 @@
           </button>
         </div>`;
     }).join('');
+    toggleBlock(box, true);
     box.querySelectorAll('.phone-app-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ip = btn.dataset.ip;
@@ -1018,15 +1105,41 @@
     }
   });
 
+  // Смужка й іконка сканування. Після кінця смужка не застигає на третині ширини
+  // (виглядало як зависання), а плавно зникає; крутна іконка змінюється на галочку.
+  function setScanning(on) {
+    scanning = on;
+    const bar = document.getElementById('scan-progress-bar');
+    const track = bar && bar.parentElement;
+    const spinner = document.getElementById('scan-spinner');
+    clearTimeout(setScanning.t);
+    if (track) {
+      track.style.transition = 'opacity 0.3s ease';
+      track.style.opacity = on ? '1' : '0';
+    }
+    if (on) {
+      bar?.classList.add('animate-scan-line');
+    } else {
+      // Біг смужки зупиняємо, коли вона вже невидима — без ривка назад
+      setScanning.t = setTimeout(() => bar?.classList.remove('animate-scan-line'), 320);
+    }
+    if (spinner) {
+      spinner.classList.toggle('animate-spin', on);
+      spinner.textContent = on ? 'sync' : 'check_circle';
+    }
+  }
+
   // Кнопка оновлення сканування
   document.getElementById('rescan-btn')?.addEventListener('click', () => {
     const icon = document.getElementById('rescan-icon');
-    const bar = document.getElementById('scan-progress-bar');
     const status = document.getElementById('scan-status-text');
 
-    if (icon) icon.classList.add('rotate-180');
-    if (bar) bar.classList.add('animate-scan-line');
-    document.getElementById('scan-spinner')?.classList.add('animate-spin');
+    // Один повний оберт за клік (раніше — на пів оберту вперед і назад)
+    if (icon && icon.animate && !(M && M.reduced)) {
+      icon.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+        { duration: 600, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    }
+    setScanning(true);
     if (status) status.textContent = 'Оновлення списку пристроїв…';
 
     devices = [];
@@ -1035,10 +1148,6 @@
     if (api) {
       api.scanDevices();
     }
-
-    setTimeout(() => {
-      if (icon) icon.classList.remove('rotate-180');
-    }, 600);
   });
 
   // Window controls (Titlebar)
@@ -1046,11 +1155,9 @@
     if (api) api.minimizeWindow();
   });
 
-  document.getElementById('btn-maximize')?.addEventListener('click', () => {
-    if (api) api.maximizeWindow();
-  });
-
   document.getElementById('btn-close')?.addEventListener('click', () => {
+    // Вікно закривають, поки ще можна було скасувати «Забути» — виконуємо зараз
+    for (const ip of [...pendingForget.keys()]) commitForget(ip);
     if (api) api.closeWindow();
   });
 

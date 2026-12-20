@@ -76,3 +76,16 @@ button:disabled {
 .soft-shadow {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
+
+/* Дія в тості («Скасувати»): сам тост клік не ловить, кнопка — ловить */
+.toast-action {
+  pointer-events: auto;
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  color: #8dd3cb;
+  font-weight: 600;
+}
+.toast-action:hover {
+  background: #262a2e;
+}

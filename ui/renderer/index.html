@@ -32,9 +32,6 @@
         <button id="btn-minimize" type="button" aria-label="Згорнути" title="Згорнути" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150">
           <span class="material-symbols-outlined text-[16px]">remove</span>
         </button>
-        <button id="btn-maximize" type="button" aria-label="Розгорнути" title="Розгорнути" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150">
-          <span class="material-symbols-outlined text-[14px]">crop_square</span>
-        </button>
         <button id="btn-close" type="button" aria-label="Закрити" title="Закрити" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container transition-colors duration-150">
           <span class="material-symbols-outlined text-[16px]">close</span>
         </button>
@@ -52,7 +49,7 @@
             <span id="scan-status-text" class="text-body-sm text-on-surface truncate">Шукаю пристрої…</span>
           </div>
           <button id="rescan-btn" type="button" title="Оновити список" class="px-space-sm py-1 rounded-lg bg-surface-container-high border border-outline-variant text-label-md text-on-surface hover:bg-surface-variant transition-colors duration-150 flex items-center gap-1 shrink-0">
-            <span id="rescan-icon" class="material-symbols-outlined text-[14px] transition-transform duration-500">refresh</span>
+            <span id="rescan-icon" class="material-symbols-outlined text-[14px]">refresh</span>
             <span>Пересканувати</span>
           </button>
         </div>
@@ -122,7 +119,7 @@
               </button>
               <div id="quality-menu" class="dd-menu" role="listbox" aria-label="Якість потоку"></div>
               <select id="quality-select" aria-label="Якість потоку" class="hidden">
-                <option value="auto">Якість: авто</option>
+                <option value="auto">Авто</option>
                 <option value="high">Висока</option>
                 <option value="medium">Баланс</option>
                 <option value="low">Швидкість</option>
@@ -193,6 +190,7 @@
     <div id="toast" class="absolute bottom-12 left-1/2 -translate-x-1/2 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 z-50">
       <div class="px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2">
         <span id="toast-text">Сповіщення</span>
+        <button id="toast-action" type="button" class="toast-action hidden">Скасувати</button>
       </div>
     </div>
   </div>

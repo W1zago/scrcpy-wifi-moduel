@@ -63,6 +63,10 @@ function createWindow() {
     height: 600,
     frame: false,
     resizable: false,
+    // Інтерфейс розрахований на 700x600: без розгортання (і подвійного кліку по заголовку)
+    maximizable: false,
+    // Показуємо, коли сторінка вже намальована — без порожнього темного прямокутника
+    show: false,
     transparent: false,
     backgroundColor: '#101417',
     webPreferences: {
@@ -73,6 +77,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  const showWin = () => { if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show(); };
+  mainWindow.once('ready-to-show', showWin);
+  setTimeout(showWin, 3000); // запасний варіант: сторінка не намалювалась — показати все одно
 
   mainWindow.webContents.on('did-finish-load', () => {
     pageReady = true;

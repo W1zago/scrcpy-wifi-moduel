@@ -156,6 +156,14 @@
   // ---------- Висота блоку: плавно розкрити / змінити / згорнути ----------
   // gapOf: відступ батьківського flex-gap, щоб і він не з'являвся стрибком.
   const gapOf = (el) => parseFloat(getComputedStyle(el.parentElement || el).rowGap) || 0;
+  // З якого боку в блока flex-gap: зверху, якщо над ним є видимий сусід, інакше знизу
+  // (перша картка списку), або ніде, якщо він у батька один.
+  const visible = (n) => n && getComputedStyle(n).display !== 'none';
+  function gapEdge(el) {
+    for (let n = el.previousElementSibling; n; n = n.previousElementSibling) if (visible(n)) return 'marginTop';
+    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (visible(n)) return 'marginBottom';
+    return null;
+  }
 
   // Плавно перейти від висоти fromH (0 = блок щойно з'явився) до поточної.
   function growFrom(el, fromH) {
@@ -163,12 +171,13 @@
     const toH = el.getBoundingClientRect().height;
     if (Math.abs(toH - fromH) < 1) return;
     const opening = fromH === 0;
-    const gap = opening ? gapOf(el) : 0;
+    const edge = opening ? gapEdge(el) : null;
+    const from = { height: `${fromH}px`, opacity: opening ? 0 : 1 };
+    const to = { height: `${toH}px`, opacity: 1 };
+    if (edge) { from[edge] = `${-gapOf(el)}px`; to[edge] = '0px'; }
+    if (opening) Object.assign(from, { paddingTop: '0px', paddingBottom: '0px' }); // інакше відступи вискакують одразу
     el.style.overflow = 'hidden';
-    const a = el.animate([
-      { height: `${fromH}px`, marginTop: `${-gap}px`, opacity: opening ? 0 : 1 },
-      { height: `${toH}px`, marginTop: '0px', opacity: 1 },
-    ], { duration: opening ? 260 : 220, easing: EASE });
+    const a = el.animate([from, to], { duration: opening ? 260 : 220, easing: EASE });
     a.onfinish = a.oncancel = () => { el.style.overflow = ''; };
   }
 
@@ -177,11 +186,33 @@
     if (!el || reduced || !el.animate) { done(); return; }
     const h = el.getBoundingClientRect().height;
     el.style.overflow = 'hidden';
-    const a = el.animate([
-      { height: `${h}px`, marginTop: '0px', opacity: 1 },
-      { height: '0px', marginTop: `${-gapOf(el)}px`, opacity: 0 },
-    ], { duration: 200, easing: EASE, fill: 'forwards' });
-    a.onfinish = done;
+    const edge = gapEdge(el);
+    const from = { height: `${h}px`, opacity: 1 };
+    const to = { height: '0px', opacity: 0 };
+    if (edge) { from[edge] = '0px'; to[edge] = `${-gapOf(el)}px`; }
+    Object.assign(to, { paddingTop: '0px', paddingBottom: '0px' });
+    const a = el.animate([from, to], { duration: 200, easing: EASE, fill: 'forwards' });
+    // Спершу done() ховає/прибирає блок, потім знімаємо fill — інакше блок, показаний
+    // знову (банер), лишився б з висотою 0
+    a.onfinish = () => { done(); a.cancel(); el.style.overflow = ''; };
+    return a;
+  }
+
+  // Показати / сховати блок, що перемикається класами hidden + display (flex):
+  // плавно розкриває висоту замість стрибка розмітки під ним.
+  function reveal(el, show, display = 'flex') {
+    if (!el) return;
+    const shown = !el.classList.contains('hidden');
+    // Ще згортається, а його вже показують знову — зупиняємо згортання, блок лишається
+    if (el._hiding) { el._hiding.cancel(); el._hiding = null; el.style.overflow = ''; }
+    if (show) {
+      el.classList.remove('hidden');
+      el.classList.add(display);
+      if (!shown) growFrom(el, 0);
+    } else if (shown) {
+      if (reduced || !el.animate) { el.classList.add('hidden'); el.classList.remove(display); return; }
+      el._hiding = collapse(el, () => { el._hiding = null; el.classList.add('hidden'); el.classList.remove(display); });
+    }
   }
 
   // Плавно прибрати елементи (зникнення + зсув), потім done().
@@ -196,5 +227,5 @@
     });
   }
 
-  window.Motion = { reduced, clickSpark, spotlight, countText, blurText, staggerCards, growFrom, collapse, fadeOut };
+  window.Motion = { reduced, clickSpark, spotlight, countText, blurText, staggerCards, growFrom, collapse, fadeOut, reveal };
 })();
