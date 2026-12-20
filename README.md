@@ -437,8 +437,7 @@ It creates the key in `%USERPROFILE%\.scrcpy-wifi\signing\`, writes
 it as GitHub Actions secrets. **Back up both files.** The APK version comes from
 `VERSION` (the release tag must match it). Phones with an app built before the
 fixed key need one uninstall + install (pairing is redone once). The release
-workflow builds and tests the APK on every tag, but does not attach it to the
-release while the app is unfinished.
+workflow does not build the APK while the app is unfinished.
 
 **For maintainers — making a release.** Set the new version in `VERSION`
 (and `ui/package.json`), commit, then push a matching tag:
