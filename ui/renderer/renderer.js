@@ -7,6 +7,8 @@
 
   // Анімації (motion.js, порти з reactbits.dev); без motion.js усе працює як раніше
   const M = window.Motion || null;
+  // Тексти бекенда англійські (вони ж у лозі) — для вікна перекладаємо (messages.js)
+  const tr = window.translateMessage || ((text) => String(text ?? ''));
   if (M) {
     M.clickPulse('.connect-btn, .recent-connect-btn, #manual-connect-btn');
     M.spotlight('#device-list > div, #recent-list > div, #phone-app-section > div, #manual-section');
@@ -135,6 +137,7 @@
     };
     const setOpen = (open) => {
       dd.classList.toggle('open', open);
+      menu.inert = !open; // закрите меню невидиме — Tab не повинен заходити в його пункти
       btn.setAttribute('aria-expanded', String(open));
       if (open) (items.find((it) => it.getAttribute('aria-selected') === 'true') || items[0]).focus();
     };
@@ -152,10 +155,12 @@
       const i = items.indexOf(document.activeElement);
       if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-      if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); btn.focus(); }
+      if (e.key === 'Escape') { setOpen(false); btn.focus(); }
+      if (e.key === 'Tab') setOpen(false); // фокус іде далі сам
     });
     document.addEventListener('pointerdown', (e) => { if (!dd.contains(e.target)) setOpen(false); });
     window.addEventListener('blur', () => setOpen(false));
+    menu.inert = true;
     sync();
   })();
   qualitySelect?.addEventListener('change', () => {
@@ -163,14 +168,53 @@
   });
   const quality = () => (qualitySelect ? qualitySelect.value : 'auto');
 
+  // IP, до яких зараз іде підключення: їхні кнопки неактивні, поки не прийде результат
+  const connecting = new Map(); // ip -> запасний таймер
+  const CONNECT_MAX_MS = 180000; // бекенд не відповів зовсім — не лишаємо кнопку мертвою
+  const CONNECT_BTNS = '.connect-btn, .recent-connect-btn, .probe-btn';
+
+  function applyConnecting() {
+    const paint = (btn, on, busyText) => {
+      if (btn.disabled === on) return;
+      if (on) btn.dataset.label = btn.textContent;
+      btn.textContent = on ? busyText : btn.dataset.label;
+      btn.disabled = on;
+      btn.setAttribute('aria-busy', String(on));
+    };
+    document.querySelectorAll(CONNECT_BTNS).forEach((btn) =>
+      paint(btn, connecting.has(btn.dataset.ip), btn.classList.contains('probe-btn') ? 'Шукаю…' : 'Підключаю…'));
+    const manual = document.getElementById('manual-connect-btn');
+    if (manual) paint(manual, connecting.has(document.getElementById('manual-ip')?.value.trim()), '…');
+    updateSpinner();
+  }
+
+  function startConnecting(ip) {
+    clearTimeout(connecting.get(ip));
+    connecting.set(ip, setTimeout(() => stopConnecting(ip), CONNECT_MAX_MS));
+    applyConnecting();
+  }
+
+  // Без ip — для загальної помилки бекенда: невідомо, чия вона, тож звільняємо всі кнопки
+  function stopConnecting(ip) {
+    for (const key of ip ? [ip] : [...connecting.keys()]) {
+      clearTimeout(connecting.get(key));
+      connecting.delete(key);
+    }
+    applyConnecting();
+  }
+
   function connectTo(ip, port, label) {
+    if (connecting.has(ip)) return;
     hideError();
+    startConnecting(ip);
     showToast(label || `Підключення до ${ip}:${port}...`);
     if (api) api.connectDevice(ip, port, quality());
   }
 
   function pairWith(ip, port, code) {
+    if (connecting.has(ip)) return;
     hideError();
+    startConnecting(ip);
     showToast(`Парування з ${ip}:${port}...`);
     if (api) api.pairDevice(ip, port, code, quality());
   }
@@ -318,6 +362,7 @@
     // Висоту секції міряємо вже з новим вмістом
     toggleBlock(section, true);
     updateRecentOnline();
+    applyConnecting();
     list.querySelectorAll('.pin-panel').forEach((el) => {
       const fromH = panelH[el.dataset.ip] || 0;
       if (M) M.growFrom(el, fromH);
@@ -491,46 +536,36 @@
     // Остання картка — згортаємо одразу всю секцію, а не картку, а потім заголовок
     const card = document.querySelector(`#recent-list > [data-card-ip="${CSS.escape(ip)}"]`);
     if (M && card && recent.length > 1) M.collapse(card, finish); else finish();
-    showToast(`${dev.name || ip} забуто`, false, {
-      label: 'Скасувати',
-      onClick: () => {
-        const p = pendingForget.get(ip);
-        if (!p) return;
-        clearTimeout(p.timer);
-        pendingForget.delete(ip);
-        if (!recent.some(d => d.ip === ip)) {
-          recent.splice(Math.min(p.index, recent.length), 0, p.dev);
-          seenRecent.delete(ip); // повернута картка з'являється знову
-        }
-        renderRecent();
-        renderDeviceList();
-      },
+    showUndo(`${dev.name || ip} забуто`, () => {
+      const p = pendingForget.get(ip);
+      if (!p) return;
+      clearTimeout(p.timer);
+      pendingForget.delete(ip);
+      if (!recent.some(d => d.ip === ip)) {
+        recent.splice(Math.min(p.index, recent.length), 0, p.dev);
+        seenRecent.delete(ip); // повернута картка з'являється знову
+      }
+      renderRecent();
+      renderDeviceList();
     });
   }
 
   // Helper: Toast повідомлення
-  // action: { label, onClick } — кнопка в тості (напр. «Скасувати»), тост тоді живе довше
-  function showToast(text, isError = false, action = null) {
+  function showToast(text, isError = false) {
     const toast = document.getElementById('toast');
     const toastText = document.getElementById('toast-text');
     if (!toast || !toastText) return;
 
     toastText.textContent = text;
-    const actBtn = document.getElementById('toast-action');
-    if (actBtn) {
-      actBtn.classList.toggle('hidden', !action);
-      actBtn.onclick = action ? () => { hideToast(); action.onClick(); } : null;
-      if (action) actBtn.textContent = action.label;
-    }
     toast.firstElementChild.className = isError
-      ? 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-error/40 text-error text-label-md flex items-center gap-2'
-      : 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2';
+      ? 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-error/40 text-error text-label-md'
+      : 'soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md';
 
     toast.classList.remove('opacity-0', 'translate-y-2');
     toast.classList.add('opacity-100', 'translate-y-0');
 
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(hideToast, action ? UNDO_MS : 2800);
+    toastTimeout = setTimeout(hideToast, 2800);
   }
 
   function hideToast() {
@@ -539,8 +574,26 @@
     clearTimeout(toastTimeout);
     toast.classList.remove('opacity-100', 'translate-y-0');
     toast.classList.add('opacity-0', 'translate-y-2');
-    const actBtn = document.getElementById('toast-action');
-    if (actBtn) actBtn.onclick = null; // зникаючий тост не повинен ловити клік
+  }
+
+  // Тост зі «Скасувати» — окремий для кожної дії й живе весь UNDO_MS:
+  // звичайні тости його не витісняють, бо дія все одно виконається.
+  function showUndo(text, onUndo) {
+    const box = document.getElementById('undo-stack');
+    if (!box) return;
+    const row = document.createElement('div');
+    row.className = 'card-in soft-shadow px-space-md py-1.5 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface text-label-md flex items-center gap-2';
+    const label = document.createElement('span');
+    label.className = 'min-w-0 break-words';
+    label.textContent = text;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action shrink-0';
+    btn.textContent = 'Скасувати';
+    const timer = setTimeout(() => row.remove(), UNDO_MS);
+    btn.addEventListener('click', () => { clearTimeout(timer); row.remove(); onUndo(); });
+    row.append(label, btn);
+    box.append(row);
   }
 
   // Helper: екранування HTML (дані з мережі не повинні ставати розміткою)
@@ -592,7 +645,7 @@
   function updateRecentOnline() {
     document.querySelectorAll('#recent-list > [data-card-ip]').forEach((card) => {
       const ip = card.dataset.cardIp;
-      const live = devices.find(d => d.ip === ip && d.kind !== 'net' && d.kind !== 'pair');
+      const live = devices.find(d => d.ip === ip && d.kind !== 'net' && d.kind !== 'pair' && d.state !== 'no_adb');
       card.querySelector('.recent-online')?.classList.toggle('hidden', !live);
       const btn = card.querySelector('.recent-connect-btn');
       if (btn && live && live.port) btn.dataset.port = String(live.port);
@@ -683,16 +736,30 @@
           </div>`;
       }
 
+      // Телефон у Tailscale, але adb на ньому не слухає 5555 (зазвичай після перезавантаження)
+      if (device.state === 'no_adb') {
+        return `
+          <div class="${CARD}">
+            ${cardHead('text-secondary', 'smartphone', name, device.ip)}
+            <div class="flex items-center justify-between gap-space-sm pt-1">
+              ${pill('secondary', 'Tailscale • ADB вимкнено')}
+              <button class="connect-btn ${BTN_GHOST}" title="Підключіть телефон кабелем і запустіть: START.bat remote-pair"
+                      data-ip="${device.ip}" data-port="${device.port}">Спробувати</button>
+            </div>
+          </div>`;
+      }
+
       return `
         <div class="${CARD}">
           ${cardHead('text-primary', 'smartphone', name, `${device.ip}:${device.port}`)}
           <div class="flex items-center justify-between gap-space-sm pt-1">
-            ${pill('primary', `● Online • ${device.kind === 'connect' ? 'Wi-Fi' : 'LAN'}`)}
+            ${pill('primary', `● Online • ${{ connect: 'Wi-Fi', tailscale: 'Tailscale' }[device.kind] || 'LAN'}`)}
             <button class="connect-btn ${BTN_PRIMARY}" data-ip="${device.ip}" data-port="${device.port}">Підключити</button>
           </div>
         </div>`;
     }).join('');
 
+    applyConnecting();
     container.querySelectorAll('.connect-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const button = e.currentTarget;
@@ -715,6 +782,7 @@
         const { ip, port } = e.currentTarget.dataset;
         document.getElementById('manual-ip').value = ip;
         document.getElementById('manual-port').value = port;
+        setManualError(null);
         const code = document.getElementById('manual-code');
         code.value = '';
         document.getElementById('manual-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -755,7 +823,11 @@
       if (data && data.done) setScanning(false);
     });
 
-    api.onStatus((text) => {
+    api.onStatus((raw) => {
+      // Телефон зайнятий іншою дією (напр. розблокуванням): бекенд запит відкинув, результату не буде
+      const rejected = /^Already connecting to (.+?)\.\.\.$/.exec(raw);
+      if (rejected) stopConnecting(rejected[1]);
+      const text = tr(raw);
       const statusEl = document.getElementById('scan-status-text');
       const footerStatus = document.getElementById('footer-status');
       if (statusEl) statusEl.textContent = text;
@@ -763,6 +835,7 @@
     });
 
     api.onConnectResult((result) => {
+      stopConnecting(result.ip);
       if (result.success) {
         hideError();
         const extra = result.scrcpy ? ' — відкриваю scrcpy...' : '';
@@ -770,7 +843,7 @@
       } else {
         showToast('✗ Не вдалося підключитись', true);
         showError(`Не вдалося підключитись до ${result.ip}${result.port ? ':' + result.port : ''}`,
-                  result.error || 'Невідома помилка.');
+                  tr(result.error) || 'Невідома помилка.');
       }
     });
 
@@ -779,16 +852,18 @@
         hideError();
         showToast(`✓ Успішно спаровано з ${result.ip}:${result.port}!`);
       } else {
+        stopConnecting(result.ip); // після успіху ще шукається порт — чекаємо connect-result
         showToast('✗ Парування не вдалося', true);
         showError(`Парування з ${result.ip}:${result.port} не вдалося`,
-                  result.error || 'Перевірте код.');
+                  tr(result.error) || 'Перевірте код.');
       }
     });
 
     if (api.onError) {
       api.onError((err) => {
         console.error('[Python Error]', err);
-        showError('Помилка', (err && err.message) || String(err));
+        stopConnecting();
+        showError('Помилка', tr((err && err.message) || String(err)));
       });
     }
 
@@ -817,11 +892,11 @@
           showError(`Не вдалося розблокувати ${r.ip}`,
                     /not reachable/i.test(r.message || '')
                       ? 'Телефон недоступний через ADB. Спершу підключіться. Після перезавантаження телефону перший раз PIN треба ввести на самому телефоні.'
-                      : (r.message || 'Помилка ADB.'));
+                      : (tr(r.message) || 'Помилка ADB.'));
         } else {
           const text = { unlocked: '✓ Розблоковано', already: '✓ Телефон уже розблокований',
                          unknown: 'PIN надіслано (стан блокування не вдалося перевірити)' }[r.state] || r.message;
-          showToast(`${text}: ${r.ip}`);
+          showToast(`${text}: ${r.ip}${r.not_saved ? '. Спосіб розблокування не збережено: заблокуйте телефон і повторіть' : ''}`);
         }
       });
     }
@@ -1017,7 +1092,7 @@
         showToast(`У вас остання версія (v${r.version})`);
       } else {
         setUpdateBusy(false);
-        showError('Оновлення не вдалося', r.message || '');
+        showError('Оновлення не вдалося', tr(r.message));
       }
     });
   }
@@ -1083,7 +1158,7 @@
           downgrade: 'На телефоні вже новіша версія програми.',
           denied: 'Телефон не дозволив встановлення. Увімкніть «Встановлення через USB» у параметрах розробника (Xiaomi/Oppo) і спробуйте ще раз.',
         };
-        Object.assign(a, { busy: false, button: 'Ще раз', text: texts[r.state] || r.message || 'Не вдалося оновити.' });
+        Object.assign(a, { busy: false, button: 'Ще раз', text: texts[r.state] || tr(r.message) || 'Не вдалося оновити.' });
         if (r.state === 'downgrade') delete phoneApps[r.ip];
       }
       renderPhoneApps();
@@ -1100,18 +1175,40 @@
     unknown: { icon: 'radio_button_unchecked', cls: 'text-on-surface-variant', text: '' },
   };
 
+  // Видалення стирає і пароль сервера, тому бекенду кажемо через UNDO_MS, якщо не скасували
+  const pendingRelayRemove = new Map(); // адреса -> таймер
+
+  function commitRelayRemove(addr) {
+    if (!pendingRelayRemove.has(addr)) return;
+    clearTimeout(pendingRelayRemove.get(addr));
+    pendingRelayRemove.delete(addr);
+    relays = relays.filter((r) => r.address !== addr);
+    if (api && api.relayRemove) api.relayRemove(addr);
+  }
+
+  function removeRelayWithUndo(addr) {
+    pendingRelayRemove.set(addr, setTimeout(() => commitRelayRemove(addr), UNDO_MS));
+    renderRelays();
+    showUndo(`Сервер ${addr} видалено. На телефоні його видаляють окремо.`, () => {
+      clearTimeout(pendingRelayRemove.get(addr));
+      pendingRelayRemove.delete(addr);
+      renderRelays();
+    });
+  }
+
   function renderRelays() {
     const list = document.getElementById('relay-list');
     const count = document.getElementById('relay-count');
     if (!list) return;
-    if (count) count.textContent = relays.length ? `· ${relays.length}` : '';
-    if (!relays.length) {
+    const shown = relays.filter((r) => !pendingRelayRemove.has(r.address));
+    if (count) count.textContent = shown.length ? `· ${shown.length}` : '';
+    if (!shown.length) {
       list.innerHTML = '<div class="text-body-sm text-outline">Серверів немає. Віддалений режим працює лише напряму або через Tailscale.</div>';
       return;
     }
-    list.innerHTML = relays.map((r) => {
+    list.innerHTML = shown.map((r) => {
       const st = RELAY_STATE[r.state] || RELAY_STATE.unknown;
-      const tip = r.state === 'error' && r.msg ? r.msg : st.text;
+      const tip = r.state === 'error' && r.msg ? tr(r.msg) : st.text;
       return `
         <div class="flex items-center gap-space-sm rounded-lg bg-surface-container-low border border-outline-variant px-space-sm py-1.5">
           <span class="material-symbols-outlined text-[16px] shrink-0 ${st.cls}" title="${escapeHtml(tip)}">${st.icon}</span>
@@ -1125,10 +1222,7 @@
         </div>`;
     }).join('');
     list.querySelectorAll('.relay-del-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (api && api.relayRemove) api.relayRemove(btn.dataset.addr);
-        showToast(`Сервер ${btn.dataset.addr} видалено. На телефоні його видаляють окремо.`);
-      });
+      btn.addEventListener('click', () => removeRelayWithUndo(btn.dataset.addr));
     });
   }
 
@@ -1147,6 +1241,8 @@
     const addr = document.getElementById('relay-address');
     const key = document.getElementById('relay-key');
     if (!addr || !addr.value.trim() || !api || !api.relayAdd) return;
+    // Сервер могли щойно видалити й додають знову: спершу видалення, інакше воно зітре новий
+    for (const a of [...pendingRelayRemove.keys()]) commitRelayRemove(a);
     api.relayAdd(addr.value.trim(), key ? key.value.trim() : '');
     addr.value = '';
     if (key) key.value = '';
@@ -1162,7 +1258,7 @@
       relays = Array.isArray(list) ? list : [];
       renderRelays();
     });
-    api.onRelayError((text) => showToast(`Неправильна адреса сервера: ${text}`, true));
+    api.onRelayError((text) => showToast(`Неправильна адреса сервера: ${tr(text)}`, true));
     renderRelays();
     api.relayList();
   }
@@ -1188,7 +1284,6 @@
     scanning = on;
     const bar = document.getElementById('scan-progress-bar');
     const track = bar && bar.parentElement;
-    const spinner = document.getElementById('scan-spinner');
     clearTimeout(setScanning.t);
     if (track) {
       track.style.transition = 'opacity 0.3s ease';
@@ -1200,10 +1295,16 @@
       // Біг смужки зупиняємо, коли вона вже невидима — без ривка назад
       setScanning.t = setTimeout(() => bar?.classList.remove('animate-scan-line'), 320);
     }
-    if (spinner) {
-      spinner.classList.toggle('animate-spin', on);
-      spinner.textContent = on ? 'sync' : 'check_circle';
-    }
+    updateSpinner();
+  }
+
+  // Іконка крутиться, поки йде пошук або підключення
+  function updateSpinner() {
+    const spinner = document.getElementById('scan-spinner');
+    if (!spinner) return;
+    const on = scanning || connecting.size > 0;
+    spinner.classList.toggle('animate-spin', on);
+    spinner.textContent = on ? 'sync' : 'check_circle';
   }
 
   // Кнопка оновлення сканування
@@ -1233,8 +1334,9 @@
   });
 
   document.getElementById('btn-close')?.addEventListener('click', () => {
-    // Вікно закривають, поки ще можна було скасувати «Забути» — виконуємо зараз
+    // Вікно закривають, поки ще можна було скасувати видалення — виконуємо зараз
     for (const ip of [...pendingForget.keys()]) commitForget(ip);
+    for (const addr of [...pendingRelayRemove.keys()]) commitRelayRemove(addr);
     if (api) api.closeWindow();
   });
 
@@ -1261,24 +1363,55 @@
   });
   setStep(1);
 
+  // Помилка поля форми: текст під полями і курсор у цьому полі (рамка червона, коли фокус піде)
+  function setManualError(id, text) {
+    const box = document.getElementById('manual-error');
+    document.querySelectorAll('#manual-section .step-input').forEach((el) => {
+      const bad = el.id === id;
+      el.classList.toggle('border-error', bad);
+      el.classList.toggle('border-outline-variant', !bad);
+      if (bad) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+    });
+    if (box) {
+      box.textContent = text || '';
+      box.classList.toggle('hidden', !text);
+    }
+    if (id) document.getElementById(id)?.focus();
+  }
+
+  // Цифри з крапками мають бути правильною IPv4; ім'я хоста (напр. Tailscale) теж приймаємо
+  function validHost(host) {
+    if (/^[\d.]+$/.test(host)) {
+      const parts = host.split('.');
+      return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+    }
+    return /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(host);
+  }
+
+  document.querySelectorAll('#manual-section .step-input').forEach((el) =>
+    el.addEventListener('input', () => { setManualError(null); applyConnecting(); }));
+
   // Підключення вручну
   document.getElementById('manual-connect-btn')?.addEventListener('click', () => {
-    const ip = document.getElementById('manual-ip')?.value.trim();
-    const portStr = document.getElementById('manual-port')?.value.trim() || '5555';
-    const code = document.getElementById('manual-code')?.value.trim();
-    const port = parseInt(portStr, 10);
+    const value = (id) => document.getElementById(id)?.value.trim() || '';
+    const ip = value('manual-ip');
+    const portStr = value('manual-port');
+    const code = value('manual-code');
+    const port = Number(portStr || 5555);
 
-    if (!ip) {
-      showToast('Вкажіть IP-адресу', true);
-      document.getElementById('manual-ip')?.focus();
-      return;
+    if (!ip) return setManualError('manual-ip', 'Вкажіть IP-адресу телефону.');
+    if (!validHost(ip)) return setManualError('manual-ip', 'Це не схоже на IP-адресу. Приклад: 192.168.1.100.');
+    if (portStr && (!/^\d+$/.test(portStr) || port < 1 || port > 65535)) {
+      return setManualError('manual-port', 'Порт — це число від 1 до 65535.');
     }
-
-    if (code && code.length >= 6) {
-      pairWith(ip, port, code);
-    } else {
-      connectTo(ip, port);
+    if (code && !/^\d{6}$/.test(code)) {
+      return setManualError('manual-code', 'Код спарювання — рівно 6 цифр. Без коду залиште поле порожнім.');
     }
+    if (code && !portStr) {
+      return setManualError('manual-port', 'Для спарювання вкажіть порт із вікна з кодом на телефоні.');
+    }
+    setManualError(null);
+    if (code) pairWith(ip, port, code); else connectTo(ip, port);
   });
 
   // Початковий рендер списку

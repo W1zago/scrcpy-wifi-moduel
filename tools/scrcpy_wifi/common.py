@@ -1,4 +1,6 @@
 """Спільне: шляхи, константи, лог, запуск команд, введення з консолі."""
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,10 +32,34 @@ def log(msg=""):
     sys.stdout.flush()
 
 
+def mask_secrets(text):
+    """Посилання спарювання містить ключ тунелю і паролі relay — у консоль і лог без них."""
+    return re.sub(r"(scrcpywifi://pair)[^\s'\"]+", r"\1?***", str(text))
+
+
+def write_private(path, text):
+    """Записати файл із секретами: атомарно, на Linux/macOS одразу з правами 0600."""
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        make_private(tmp)  # старий .tmp міг лишитись з іншими правами
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def make_private(path):
+    """0600 для вже наявного файлу (у Windows права успадковуються від профілю)."""
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
 def log_cmd(cmd):
     if isinstance(cmd, (list, tuple)):
         cmd = " ".join(str(c) for c in cmd)
-    log(f"$ {cmd}")
+    log(f"$ {mask_secrets(cmd)}")
 
 
 def run(cmd, shell=False, timeout=30, check=False, capture=True):
@@ -49,7 +75,7 @@ def run(cmd, shell=False, timeout=30, check=False, capture=True):
         out = r.stdout or ""
         if out.strip():
             for line in out.strip().splitlines()[:30]:
-                log(f"  | {line}")
+                log(f"  | {mask_secrets(line)}")
             if len(out.strip().splitlines()) > 30:
                 log("  | ...")
         return r.returncode, out
@@ -101,6 +127,17 @@ def ask_yes_no(question, default_yes=True):
     if ans in ("y", "yes", "yep", "yeah", "т", "так", "та", "да", "д", "ага", "1", "+"):
         return True
     return False
+
+
+def message_box(text, title, flags):
+    """Вікно Windows для запуску без консолі. Повертає код кнопки, 0 — не Windows/невдача."""
+    if os.name != "nt":
+        return 0
+    try:
+        import ctypes
+        return ctypes.windll.user32.MessageBoxW(None, text, title, flags)
+    except Exception:
+        return 0
 
 
 def _decode_any(b):

@@ -169,6 +169,7 @@ class AdbParsingTest(unittest.TestCase):
                "192.168.1.5:37123      device product:y model:Pixel_7 transport:tcp\n"
                "192.168.1.6:5555       offline\n"
                "emulator-5554          unauthorized\n"
+               "adb-R58M-x (2)._adb-tls-connect._tcp device product:x transport_id:9\n"
                "\n")
         with mock.patch.object(M.subprocess, "run", return_value=_completed(out)):
             devs = M.adb_devices()
@@ -176,7 +177,8 @@ class AdbParsingTest(unittest.TestCase):
             ("R58M123ABC", "device", "usb"),
             ("192.168.1.5:37123", "device", "tcp"),
             ("192.168.1.6:5555", "offline", "tcp"),
-            ("emulator-5554", "unauthorized", "usb"),
+            ("emulator-5554", "unauthorized", "emulator"),
+            ("adb-R58M-x (2)._adb-tls-connect._tcp", "device", "tcp"),
         ])
 
     def test_adb_devices_missing_adb(self):

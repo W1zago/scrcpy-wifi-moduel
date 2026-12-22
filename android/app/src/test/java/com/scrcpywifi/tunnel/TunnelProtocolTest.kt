@@ -1,7 +1,9 @@
 package com.scrcpywifi.tunnel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -76,6 +78,15 @@ class TunnelProtocolTest {
         val list = listOf(RelayServer.parse("k-1@a.example:1"), RelayServer.parse("[::1]:2"))
         assertEquals("k-1@a.example:1,[::1]:2", RelayServer.formatList(list))
         assertEquals(list, RelayServer.parseList("k-1@a.example:1,[::1]:2,garbage@@:"))
+    }
+
+    @Test
+    fun samePairingIgnoresAddressesOnly() {
+        val a = PairConfig(listOf("192.168.1.2"), 29555, "ab".repeat(32), "dev1", "secret", "PC", 5555)
+        assertTrue(a.samePairing(a.copy(hosts = listOf("10.0.0.5"), port = 1, pcName = "Other")))
+        assertFalse(a.samePairing(a.copy(fingerprint = "cd".repeat(32))))
+        assertFalse(a.samePairing(a.copy(secret = "other")))
+        assertFalse(a.samePairing(a.copy(dev = "dev2")))
     }
 
     @Test

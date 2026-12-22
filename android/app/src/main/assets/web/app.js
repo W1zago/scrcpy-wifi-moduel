@@ -43,9 +43,76 @@
     });
   }
 
+  // Повідомлення внизу екрана. Системний тост на Android 12+ обрізає текст до двох рядків,
+  // а тут видно весь. action: { label, onClick, ms } — кнопка дії; інакше кнопка закриття.
+  function notice(text, { error = false, action = null } = {}) {
+    const box = $('notices');
+    const row = document.createElement('div');
+    row.className = 'card-in soft-shadow pointer-events-auto w-full flex items-center gap-space-sm rounded-xl border bg-surface-container-high pl-space-md ' +
+      (error ? 'border-error/40 text-error' : 'border-outline-variant text-on-surface');
+    const label = document.createElement('span');
+    label.className = 'flex-1 min-w-0 py-3 text-body-sm break-words';
+    label.textContent = text;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const close = () => { clearTimeout(timer); row.remove(); };
+    if (action) {
+      btn.className = 'shrink-0 min-h-12 px-space-md text-label-md text-primary';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => { close(); action.onClick(); });
+    } else {
+      btn.className = 'shrink-0 w-12 h-12 flex items-center justify-center text-on-surface-variant';
+      btn.setAttribute('aria-label', t.close || 'Close');
+      const icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined text-[18px]';
+      icon.textContent = 'close';
+      btn.append(icon);
+      btn.addEventListener('click', close);
+      // Звичайних повідомлень — не більше двох; рядки зі «Скасувати» не витісняємо
+      row.dataset.plain = '1';
+      const plain = box.querySelectorAll('[data-plain]');
+      if (plain.length > 1) plain[0].remove();
+    }
+    const timer = setTimeout(close, action ? action.ms : Math.min(12000, 4000 + text.length * 50));
+    row.append(label, btn);
+    box.append(row);
+  }
+
+  // Видалення сервера стирає і його пароль, тому виконуємо через UNDO_MS, якщо не скасували
+  const UNDO_MS = 6000;
+  const relayRemovals = new Map(); // адреса -> таймер
+  let relays = [];
+
+  function commitRelayRemoval(address) {
+    if (!relayRemovals.has(address)) return;
+    clearTimeout(relayRemovals.get(address));
+    relayRemovals.delete(address);
+    relays = relays.filter((r) => r.address !== address);
+    if (bridge) bridge.removeRelay(address);
+  }
+  function commitRelayRemovals() {
+    [...relayRemovals.keys()].forEach(commitRelayRemoval);
+  }
+
+  function removeRelay(address) {
+    relayRemovals.set(address, setTimeout(() => commitRelayRemoval(address), UNDO_MS));
+    renderRelays(relays);
+    notice((t.relay_removed || '%1$s').replace('%1$s', () => address), { action: {
+      label: t.undo || 'Undo',
+      ms: UNDO_MS,
+      onClick: () => {
+        clearTimeout(relayRemovals.get(address));
+        relayRemovals.delete(address);
+        renderRelays(relays);
+      },
+    } });
+  }
+
   // Список relay-серверів: рядки будуються з DOM-вузлів (адреси — тільки textContent)
   let relaysKey = '';
-  function renderRelays(list) {
+  function renderRelays(all) {
+    relays = all;
+    const list = all.filter((r) => !relayRemovals.has(r.address));
     const key = JSON.stringify(list) + (t.relay_remove || '');
     if (key === relaysKey) return;  // render() кличеться часто — не перемальовуємо дарма
     relaysKey = key;
@@ -53,9 +120,9 @@
     box.replaceChildren();
     list.forEach((r) => {
       const row = document.createElement('div');
-      row.className = 'flex items-center justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2';
+      row.className = 'flex items-center justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg pl-3';
       const left = document.createElement('div');
-      left.className = 'flex items-center gap-space-sm min-w-0';
+      left.className = 'flex items-center gap-space-sm min-w-0 py-2';
       const icon = document.createElement('span');
       icon.className = 'material-symbols-outlined text-[18px] shrink-0 ' + (r.hasKey ? 'text-primary' : 'text-on-surface-variant');
       icon.textContent = r.hasKey ? 'lock' : 'lock_open';
@@ -66,14 +133,14 @@
       left.append(icon, addr);
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'inline-flex items-center text-on-surface-variant hover:text-error transition-colors duration-150 shrink-0';
+      del.className = 'w-12 h-12 flex items-center justify-center text-on-surface-variant hover:text-error transition-colors duration-150 shrink-0';
       del.title = t.relay_remove || '';
       del.setAttribute('aria-label', t.relay_remove || 'Remove');
       const delIcon = document.createElement('span');
       delIcon.className = 'material-symbols-outlined text-[18px]';
       delIcon.textContent = 'delete';
       del.append(delIcon);
-      del.addEventListener('click', () => bridge && bridge.removeRelay(r.address));
+      del.addEventListener('click', () => removeRelay(r.address));
       row.append(left, del);
       box.append(row);
     });
@@ -153,17 +220,27 @@
     pairSaved() {
       $('pair-input').value = '';
       setPairStep(1);
+    },
+
+    // Повідомлення внизу екрана: { text, error }
+    notify(m) {
+      notice(m.text || '', { error: !!m.error });
+    },
+  };
+  window.App = App;
 
   const addRelay = () => {
     const addr = $('relay-address').value.trim();
-    if (addr && bridge) bridge.addRelay(addr, $('relay-key').value.trim());
+    if (!addr || !bridge) return;
+    // Сервер могли щойно видалити й додають знову: спершу видалення, інакше воно зітре новий
+    commitRelayRemovals();
+    bridge.addRelay(addr, $('relay-key').value.trim());
   };
   $('relay-add-btn').addEventListener('click', addRelay);
   $('relay-address').addEventListener('keydown', (e) => { if (e.key === 'Enter') addRelay(); });
   $('relay-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') addRelay(); });
-    },
-  };
-  window.App = App;
+  // Програму згортають, поки ще можна було скасувати видалення, — виконуємо зараз
+  document.addEventListener('visibilitychange', () => { if (document.hidden) commitRelayRemovals(); });
 
   $('tunnel-toggle-btn').addEventListener('click', () => bridge && bridge.toggle());
   $('battery-btn').addEventListener('click', () => bridge && bridge.openBatterySettings());

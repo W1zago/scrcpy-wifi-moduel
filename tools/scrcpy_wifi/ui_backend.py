@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import settings
+from . import settings, tailscale
 from .relay import RelayStore, format_address as format_relay, probe as probe_relay
 from .adb import (adb_connect_fast, adb_devices, adb_pair_verify, explain_connect_failure,
                   explain_pair_failure, get_device_display_name)
@@ -131,6 +131,8 @@ class UiSession:
             except Exception:
                 self.preexisting = set()
         self.status("Looking for devices via mDNS and on the network...")
+        ts_scan = threading.Thread(target=self._scan_tailscale, daemon=True)
+        ts_scan.start()
         self._report_recent()
         mdevs = self._scan_mdns()
         mports = sorted({int(d["port"]) for d in mdevs
@@ -142,6 +144,7 @@ class UiSession:
         else:
             self._scan_ports(ports)
         self._report_unsigned(fast=True)
+        ts_scan.join(timeout=15)     # інакше контрольний знімок затер би знайдене
         with self.lock:
             snap = [self._public(d) for d in self.seen.values()]
         self.send("scan-progress", {"done": True, "count": len(snap)})
@@ -158,8 +161,24 @@ class UiSession:
                 name = d.get("name") or get_device_display_name(f"{ip}:{port}")
                 if not name or "unknown" in name:
                     name = f"Last known ({ip})"
-                self.report_device({"kind": "connect", "ip": ip, "port": port,
+                kind = "tailscale" if tailscale.is_tailscale_ip(ip) else "connect"
+                self.report_device({"kind": kind, "ip": ip, "port": port,
                                     "name": name, "state": "device"})
+
+    def _scan_tailscale(self):
+        """Android-телефони онлайн у Tailscale: вони в іншій мережі, тож mDNS і скан їх не бачать.
+
+        Порт 5555 закритий (телефон перезавантажили / не готували) -> state 'no_adb'.
+        """
+        try:
+            for p in tailscale.android_peers(tailscale.status(), online_only=True):
+                ip = p["ip"]
+                is_open = _tcp_port_open(ip, DEFAULT_ADB_PORT, 3.0)
+                self.report_device({"kind": "tailscale", "ip": ip, "port": DEFAULT_ADB_PORT,
+                                    "name": p["name"] or "Android Device",
+                                    "state": "device" if is_open else "no_adb"})
+        except Exception as e:
+            self.status(f"Tailscale: {e}")
 
     def _scan_mdns(self):
         try:
@@ -514,7 +533,8 @@ class UiSession:
             if adb_connect_fast(ip, cand, timeout=5.0 if cand == port else 3.0):
                 eff = cand
                 break
-        if not eff:
+        # Через інтернет порти не перебираємо: там adb завжди на 5555 (adb tcpip)
+        if not eff and not tailscale.is_tailscale_ip(ip):
             # Порт динамічний (Бездротове налагодження): mDNS -> прощуп -> перебір
             self.status(f"Port {port or '?'} is silent, picking a port for {ip} myself...")
             try:
@@ -579,7 +599,14 @@ class UiSession:
         def result(state, message, **extra):
             self.send("unlock-result", {"ip": ip, "state": state, "message": message, **extra})
 
-        if not kind and not pin:
+        saved = not kind and not pin
+        serial = phone = ""
+        if saved and phone_unlock.has_any_secret():
+            # Спершу дізнаємось, чий це телефон: на цій IP міг опинитись інший
+            serial = self._serial_for(ip)
+            phone = phone_unlock.phone_serial(serial) if serial else ""
+            if phone_unlock.bind_to_phone(ip, phone):
+                self.send_history()
             pin, kind = phone_unlock.load_secret(ip)
             if not phone_unlock.stored_kind(ip):
                 kind = ""
@@ -595,14 +622,21 @@ class UiSession:
                    .get(kind, "Invalid password."), kind=kind)
             return
         self.status(f"Unlocking {ip}...")
-        serial = self._serial_for(ip)
+        serial = serial or self._serial_for(ip)
         if not serial:
             result("error", f"{ip} is not reachable over ADB. Connect to the phone first. "
                             "After a phone reboot the first unlock has to be done on the phone.")
             return
+        phone = phone or phone_unlock.phone_serial(serial)
+        if not saved:
+            phone_unlock.bind_to_phone(ip, phone)  # запис іншого телефону не затираємо
+        elif not phone and phone_unlock.bound_phone(ip):
+            result("error", f"ADB command to {serial} failed. Reconnect and try again.")
+            return
         state = phone_unlock.unlock(serial, pin, kind, ip)
-        if state in ("unlocked", "already", "unknown"):
-            phone_unlock.save_pin(ip, pin, kind)  # PIN спрацював (або не заважав) — пам'ятаємо
+        if state == "unlocked":
+            # Лише коли видно, що спосіб спрацював: «вже розблоковано» нічого не доводить
+            phone_unlock.save_pin(ip, pin, kind, phone)
             self.send_history()
         if state == "still_locked":
             # Невірний PIN: стираємо, щоб наступне натискання не їло спроби Android
@@ -618,7 +652,8 @@ class UiSession:
             msg = {"unlocked": "Unlocked", "already": "Already unlocked",
                    "unknown": "PIN sent (could not check the lock state)"}[state]
             self.status(f"{msg}: {ip}")
-            result(state, msg)
+            # щойно введений спосіб не перевірено — вікно скаже, що його не збережено
+            result(state, msg, not_saved=not saved and state != "unlocked")
 
     def test_grid(self, ip):
         """Торкнутись центральної точки сітки ключа на телефоні — видно, чи влучили."""

@@ -20,12 +20,19 @@ import android.os.PowerManager
 class TunnelService : Service(), TunnelClient.Listener {
     companion object {
         private const val ACTION_START = "com.scrcpywifi.tunnel.START"
+        private const val ACTION_RESTART = "com.scrcpywifi.tunnel.RESTART"
         private const val ACTION_STOP = "com.scrcpywifi.tunnel.STOP"
         private const val CHANNEL = "tunnel"
         private const val NOTIF_ID = 1
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, TunnelService::class.java).setAction(ACTION_START))
+        }
+
+        /** Перечитати налаштування без зупинки сервісу: stop() + start() підряд Android
+         *  може виконати так, що сервіс зникне або програма впаде. */
+        fun restart(ctx: Context) {
+            ctx.startService(Intent(ctx, TunnelService::class.java).setAction(ACTION_RESTART))
         }
 
         fun stop(ctx: Context) {
@@ -37,6 +44,7 @@ class TunnelService : Service(), TunnelClient.Listener {
     private var cfg: PairConfig? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNetwork: Network? = null
+    private var watchingNetwork = false
     private val handler = Handler(Looper.getMainLooper())
     private val trafficTick = object : Runnable {
         override fun run() {
@@ -58,44 +66,61 @@ class TunnelService : Service(), TunnelClient.Listener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            shutdown()
+            shutdown(startId)
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESTART) {
+            if (client == null) { // тунель уже зупинили — вмикати його сам не просили
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            client?.stop()
+            client = null
         }
         // ACTION_START або перезапуск системою (intent == null)
         startInForeground(getString(R.string.state_connecting))
         if (client == null) {
             val c = PairStore.load(this)
             if (c == null) {
-                shutdown()
+                shutdown(startId)
                 return START_NOT_STICKY
             }
             cfg = c
             client = TunnelClient(c, Build.MODEL ?: "Android", this, PairStore.lastHost(this),
                 PairStore.relays(this)).also { it.start() }
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(netCallback)
+            if (!watchingNetwork) {
+                getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(netCallback)
+                watchingNetwork = true
+            }
+            releaseWakeLock()
             StatusBus.post(StatusBus.Status(StatusBus.State.CONNECTING))
+            handler.removeCallbacks(trafficTick)
             handler.postDelayed(trafficTick, 2000)
         }
         return START_STICKY
     }
 
-    private fun shutdown() {
+    private fun stopClient() {
         handler.removeCallbacks(trafficTick)
         client?.stop()
         client = null
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
+        if (watchingNetwork) {
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
+            watchingNetwork = false
+            lastNetwork = null
+        }
         releaseWakeLock()
+    }
+
+    private fun shutdown(startId: Int) {
+        stopClient()
         StatusBus.post(StatusBus.Status(StatusBus.State.STOPPED))
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(startId) // якщо вже чекає новий «Підключити» — сервіс лишається
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(trafficTick)
-        client?.stop()
-        client = null
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
-        releaseWakeLock()
+        stopClient()
         if (StatusBus.current.state != StatusBus.State.STOPPED) {
             StatusBus.post(StatusBus.Status(StatusBus.State.STOPPED))
         }

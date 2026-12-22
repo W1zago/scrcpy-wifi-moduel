@@ -100,7 +100,9 @@ def run_scrcpy_supervised(cmd, ip=None, port=None, on_event=None, max_restarts=5
         if rc == 0:
             log("scrcpy window closed.")
             return 0
-        lost = rc == SCRCPY_EXIT_DISCONNECTED or ran > 15
+        # Після обриву телефон ще кілька секунд може відмовляти (код 1) — це той самий обрив,
+        # а не помилка запуску; кількість спроб обмежує max_restarts
+        lost = rc == SCRCPY_EXIT_DISCONNECTED or ran > 15 or restarts > 0
         if not lost or not ip:
             log(f"scrcpy exited with code {rc}.")
             return rc

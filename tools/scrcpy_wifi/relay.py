@@ -16,13 +16,12 @@
 import asyncio
 import hashlib
 import json
-import os
 import re
 import socket
 import threading
 import time
 
-from .common import log
+from .common import log, write_private
 from .tunnel import TUNNEL_DIR, pipe_streams
 
 RELAY_VERSION = 1
@@ -128,9 +127,7 @@ class RelayStore:
 
     def _write(self, items):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"relays": items}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_private(self.path, json.dumps({"relays": items}, ensure_ascii=False, indent=1))
 
     def add(self, address, key="", name=""):
         r = parse_address(address, key)

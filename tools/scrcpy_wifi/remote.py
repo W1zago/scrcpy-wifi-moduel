@@ -37,16 +37,34 @@ APK_ASSET = "scrcpy-wifi-tunnel.apk"
 REPO = os.environ.get("SCRCPY_WIFI_REPO", "W1zago/scrcpy-wifi-moduel")
 
 
-def apk_candidates():
-    return [
-        TUNNEL_DIR / APK_ASSET,                                               # докачаний раніше
-        ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk",
-        ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk",
-    ]
+def local_apks():
+    """Зібрані на цьому ПК, найсвіжіший першим (лише в робочій копії з android/)."""
+    out = ROOT / "android" / "app" / "build" / "outputs" / "apk"
+    built = [p for p in (out / "release" / "app-release.apk", out / "debug" / "app-debug.apk")
+             if p.is_file()]
+    return sorted(built, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def cached_apk(any_version=False):
+    """Докачаний раніше APK, якщо його качала саме ця версія програми: після оновлення
+    ПК потрібна й нова програма для телефону. any_version — згодиться будь-який."""
+    apk = TUNNEL_DIR / APK_ASSET
+    if not apk.is_file():
+        return None
+    try:
+        saved_for = apk.with_suffix(".version").read_text(encoding="utf-8").strip()
+    except OSError:
+        saved_for = ""
+    return apk if any_version or saved_for == _current_version() else None
+
+
+def _cache_apk(tmp, dest):
+    os.replace(tmp, dest)
+    dest.with_suffix(".version").write_text(_current_version(), encoding="utf-8")
 
 
 def find_apk():
-    return next((p for p in apk_candidates() if p.is_file()), None)
+    return next(iter(local_apks()), None) or cached_apk()
 
 
 def _current_version():
@@ -108,7 +126,7 @@ def download_apk():
             log("  the downloaded file is not an APK - ignoring it.")
             tmp.unlink(missing_ok=True)
             continue
-        os.replace(tmp, dest)
+        _cache_apk(tmp, dest)
         return dest
     return None
 
@@ -173,7 +191,7 @@ def update_phone_app(serial, apk_url, progress=None):
     if not _looks_like_apk(tmp):
         tmp.unlink(missing_ok=True)
         return "error", "The downloaded file is not an APK."
-    os.replace(tmp, dest)
+    _cache_apk(tmp, dest)
     rc, out = _adb_quiet(serial, "install", "-r", str(dest), timeout=180)
     if rc == 0 and "Success" in out:
         return "ok", ""
@@ -189,8 +207,13 @@ def obtain_apk(auto_yes=False):
         f"from github.com/{REPO}/releases).")
     # Явна команда remote-pair = згода; в інтерактивному терміналі все одно питаємо
     if not auto_yes and os.isatty(0) and not ask_yes_no("Download it now?", default_yes=True):
-        return None
-    return download_apk()
+        return cached_apk(any_version=True)
+    apk = download_apk()
+    if apk is None:
+        apk = cached_apk(any_version=True)
+        if apk:
+            log("Could not download the current version - using the one downloaded earlier.")
+    return apk
 
 
 def _split_hosts(s):
@@ -238,11 +261,20 @@ def collect_hosts(user_hosts, use_upnp=True, gateway=None):
     return hosts
 
 
+class PickError(Exception):
+    """--pick не збігся з жодним телефоном: вгадувати інший не можна."""
+
+
 def _pick_device(pick=None):
+    """(serial, state, transport) або None, якщо телефонів нема; PickError — нема саме --pick."""
     devs = [(s, st, t) for s, st, t in adb_devices()
             if st == "device" and not s.startswith("127.0.0.1:")]
     if pick:
-        devs = [d for d in devs if d[0] == pick or d[0].split(":")[0] == pick] or devs
+        found = [d for d in devs if d[0] == pick or d[0].split(":")[0] == pick]
+        if not found:
+            raise PickError(f"No connected phone matches --pick {pick}. Connected now: "
+                            + (", ".join(d[0] for d in devs) or "none") + ".")
+        devs = found
     devs.sort(key=lambda d: d[2] != "usb")  # USB першим
     return devs[0] if devs else None
 
@@ -308,7 +340,11 @@ def ts_pair_main(args):
     if hint:
         log(f"WARNING: {hint}")
     run(["adb", "start-server"], timeout=30)
-    picked = _pick_device(args.pick or None)
+    try:
+        picked = _pick_device(args.pick or None)
+    except PickError as e:
+        log(f"ERROR: {e}")
+        return 2
     if not picked:
         log("No phone connected over adb. Connect it by USB (or the same Wi-Fi) once and run "
             "remote-pair again: it enables 'adb tcpip 5555', needed for access over Tailscale.")
@@ -449,11 +485,15 @@ def app_pair_main(args):
     if not shutil.which("adb"):
         log("ERROR: adb is missing (winget install Google.PlatformTools or START.bat install).")
         return 1
+    run(["adb", "start-server"], timeout=30)
+    try:
+        picked = _pick_device(args.pick or None)
+    except PickError as e:
+        log(f"ERROR: {e}")
+        return 2
     state = TunnelState()
     fp = state.ensure_cert()
     hosts = collect_hosts(_split_hosts(args.tunnel_host), use_upnp=not args.no_upnp)
-    run(["adb", "start-server"], timeout=30)
-    picked = _pick_device(args.pick or None)
     model = phone_id = ""
     if picked:
         serial = picked[0]
@@ -514,6 +554,7 @@ def app_pair_main(args):
     _ensure_tcpip(serial)
     log("")
     log("===== PAIRED =====")
+    log("If the phone asks to replace the PC, confirm it there - until then the old pairing stays.")
     log(f"Phone: {model or serial}  ->  will be 127.0.0.1:{dev['local_port']} on this PC.")
     log(f"PC addresses given to the phone: {', '.join(hosts) or '(none)'}; tunnel port {args.tunnel_port}.")
     if relay_list:
@@ -625,6 +666,21 @@ def _tunnel_quality(args, rtt_ms):
     return list(QUALITY_PROFILES[prof][0])
 
 
+def _match_paired(devices, pick):
+    """Спарений телефон за --pick: ім'я, id, локальний порт або 127.0.0.1:порт."""
+    want = pick.strip().lower()
+    exact = [d for d in devices if want in (
+        d["id"].lower(), (d.get("name") or "").lower(),
+        str(d.get("local_port")), f"127.0.0.1:{d.get('local_port')}")]
+    if len(exact) != 1:
+        log(f"ERROR: --pick {pick} matches " + ("several phones" if exact else "no paired phone")
+            + ". Paired phones (pick by the port):")
+        for d in devices:
+            log(f"  {d.get('name') or d['id']} -> {d.get('local_port')}")
+        return None
+    return exact[0]
+
+
 def app_serve_main(args):
     if not shutil.which("adb"):
         log("ERROR: adb is missing (winget install Google.PlatformTools or START.bat install).")
@@ -635,6 +691,11 @@ def app_serve_main(args):
         log("No paired phones. First connect the phone to this PC (USB or the same Wi-Fi) and run:")
         log("  START.bat remote-pair --tunnel-app   (or: python tools/auto_run.py --tunnel-pair --tunnel-app)")
         return 2
+    wanted = None
+    if getattr(args, "pick", None):
+        wanted = _match_paired(devices, str(args.pick))
+        if wanted is None:
+            return 2
     state.ensure_cert()
     try:
         server = TunnelServer(state, port=args.tunnel_port, on_event=_on_event).start()
@@ -655,11 +716,12 @@ def app_serve_main(args):
     serial = ""
     try:
         run(["adb", "start-server"], timeout=30)
-        log("Waiting for the phone: open the 'scrcpy-wifi tunnel' app and tap Connect "
+        log(f"Waiting for {(wanted.get('name') or wanted['id']) if wanted else 'the phone'}: "
+            "open the 'scrcpy-wifi tunnel' app and tap Connect "
             "(Ctrl+C to stop)...")
         info = None
         while info is None:
-            info = server.wait_for_phone(timeout=1.0)
+            info = server.wait_for_phone(timeout=1.0, dev_id=wanted and wanted["id"])
         port = info["local_port"]
         serial = f"127.0.0.1:{port}"
         time.sleep(0.5)  # перший ping/pong — для RTT

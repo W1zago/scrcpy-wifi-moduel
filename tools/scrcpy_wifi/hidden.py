@@ -16,7 +16,8 @@ import os
 import sys
 import traceback
 
-from .common import ROOT
+from . import settings
+from .common import ROOT, message_box
 
 LOG_DIR = ROOT / "logs"
 LOG_FILE = LOG_DIR / "scrcpy-wifi.log"
@@ -94,17 +95,7 @@ def setup_hidden_logging(log_file=LOG_FILE, prev_log_file=PREV_LOG_FILE):
     return f
 
 
-def _message_box(text, title, flags):
-    if os.name != "nt":
-        return 0
-    try:
-        import ctypes
-        return ctypes.windll.user32.MessageBoxW(None, text, title, flags)
-    except Exception:
-        return 0
-
-
-def report_failure(rc, log_file=LOG_FILE, message_box=_message_box):
+def report_failure(rc, log_file=LOG_FILE, message_box=message_box):
     """Показати вікно з помилкою і запропонувати відкрити лог."""
     MB_YESNO, MB_ICONWARNING, IDYES = 0x4, 0x30, 6
     text = (f"Програма завершилась з помилкою (код {rc}).\n\n"
@@ -126,6 +117,7 @@ def run_hidden(main):
         focus_existing_window()
         return 0
     setup_hidden_logging()
+    settings.HIDDEN = True
     try:
         rc = main()
     except SystemExit as e:

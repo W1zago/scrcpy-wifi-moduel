@@ -9,10 +9,11 @@ Set fso = CreateObject("Scripting.FileSystemObject")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
 sh.CurrentDirectory = root
 
+' Run it, "where" is not enough: Windows ships a python.exe stub that only opens the Store.
 py = ""
-If sh.Run("cmd /c where python >nul 2>nul", 0, True) = 0 Then
+If sh.Run("cmd /c python -c """" >nul 2>nul", 0, True) = 0 Then
   py = "python"
-ElseIf sh.Run("cmd /c where py >nul 2>nul", 0, True) = 0 Then
+ElseIf sh.Run("cmd /c py -3 -c """" >nul 2>nul", 0, True) = 0 Then
   py = "py -3"
 End If
 

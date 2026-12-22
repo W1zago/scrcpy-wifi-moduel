@@ -13,6 +13,8 @@ import datetime
 import hashlib
 import secrets
 
+from .common import write_private
+
 _SMALL_PRIMES = [p for p in range(3, 2000, 2) if all(p % d for d in range(3, int(p ** 0.5) + 1, 2))]
 
 
@@ -173,7 +175,7 @@ def make_self_signed(common_name="scrcpy-wifi", days=7300, key=None, now=None):
 def write_pem_pair(cert_path, key_path, common_name="scrcpy-wifi"):
     """Створити ключ+сертифікат у PEM-файлах. Повертає SHA-256 відбиток (hex)."""
     cert_der, key = make_self_signed(common_name)
-    key_path.write_text(_pem("RSA PRIVATE KEY", private_key_der(key)), encoding="ascii")
+    write_private(key_path, _pem("RSA PRIVATE KEY", private_key_der(key)))
     cert_path.write_text(_pem("CERTIFICATE", cert_der), encoding="ascii")
     return fingerprint(cert_der)
 

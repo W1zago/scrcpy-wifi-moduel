@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import settings
+from . import settings, tailscale
 
 from .common import DEFAULT_ADB_PORT, _prompt, _split_serial, _stdin_interactive, log, run
 from .net import _tcp_port_open, discover_alive_ips
@@ -518,6 +518,31 @@ def _try_lan_scan_pick(adb_port, scan_timeout, pick, scan_ports=None, mdns_timeo
     return "", adb_port, False
 
 
+def _try_tailscale(adb_port):
+    """Телефон в іншій мережі: підключитись через Tailscale. -> (ip, port, ok).
+
+    Кілька телефонів онлайн і жоден не відомий — не вгадуємо (вибір є у вікні).
+    """
+    from .remote import _ts_known
+    try:
+        peer = tailscale.pick_phone(tailscale.status(), [d["ip"] for d in _ts_known()])
+    except Exception:
+        peer = None
+    if not peer:
+        return "", 0, False
+    ip = peer["ip"]
+    log(f"Phone '{peer['name']}' is online in Tailscale ({ip}) - connecting through it...")
+    if not _tcp_port_open(ip, adb_port, 3.0):
+        log(f"  adb on the phone does not answer on port {adb_port} there (after a phone reboot "
+            "connect it by USB once and run START.bat remote-pair).")
+        return "", 0, False
+    if not adb_connect_fast(ip, adb_port, timeout=10.0):
+        log("  adb did not connect. If the phone asks 'Allow USB debugging?' - allow it and start again.")
+        return "", 0, False
+    save_last_phone(f"{ip}:{adb_port}")
+    return ip, adb_port, True
+
+
 def setup_phone_wifi(adb_port, phone_ip_override, dry_run, devs=None,
                      allow_scan=True, force_scan=False, scan_timeout=0.45, pick=None,
                      allow_wireless=True, mdns_timeout=2.5, pair_code=None,
@@ -616,8 +641,9 @@ def setup_phone_wifi(adb_port, phone_ip_override, dry_run, devs=None,
                 save_last_phone(f"{phone_ip_override}:{found}")
                 return phone_ip_override, found, False
         return phone_ip_override, adb_port, True
-    has_usb = any(":" not in s and st == "device" for s, st, t in devs)
-    if not has_usb:
+    usb = [s for s, st, t in devs if t == "usb" and st == "device"]
+    usb_serial = pick if pick in usb else (usb[0] if usb else "")
+    if not usb_serial:
         # Телефон міг залишитись в tcpip-режимі з минулого запуску (USB тоді мертвий).
         # Пробуємо реанімацію: reconnect + останній відомий IP — все САМ.
         log("No USB devices. Trying resuscitation (the phone may have stayed in tcpip mode)...")
@@ -645,6 +671,9 @@ def setup_phone_wifi(adb_port, phone_ip_override, dry_run, devs=None,
             if fast_ok:
                 save_last_phone(f"{lip}:{lport}")
                 return lip, lport, False
+        ip, port, ok = _try_tailscale(adb_port)
+        if ok:
+            return ip, port, False
         # Вікно вже показували на вході (_window_tried) — повторно не відкриваємо,
         # далі тільки консольний флоу.
         if use_gui and not pick and not _window_tried:
@@ -695,15 +724,23 @@ def setup_phone_wifi(adb_port, phone_ip_override, dry_run, devs=None,
         return "127.0.0.1", adb_port, True
     # КРОК 1: IP визначаємо ДО tcpip, поки USB живий
     log("Detecting the phone IP BEFORE adbd restart (while USB is alive)...")
-    candidates = detect_phone_ips()
+    if len(usb) > 1:
+        log(f"Several phones on USB - using {usb_serial} (another one: --pick <serial>).")
+    candidates = detect_phone_ips(usb_serial)
     log(f"USB found - switching to Wi-Fi MYSELF: adb tcpip {adb_port} ...")
-    run(["adb", "tcpip", str(adb_port)], timeout=30)
+    run(["adb", "-s", usb_serial, "tcpip", str(adb_port)], timeout=30)
     # adbd рестартиться 3-5с — чекаємо довше ніж раніше (було 2с, цього мало)
     log("Waiting 4s for adbd to restart in TCP mode...")
     time.sleep(4)
     if not candidates:
         log("IP was not detected before tcpip - retrying (may fail, USB is already dead)...")
-        candidates = detect_phone_ips()
+        candidates = detect_phone_ips(usb_serial)
+    # Телефон в іншій мережі (його Wi-Fi адреса звідси мовчить): одразу Tailscale,
+    # без трьох довгих спроб на недосяжну адресу
+    if not any(_tcp_port_open(ip, adb_port, 1.5) for ip in candidates):
+        ip, port, ok = _try_tailscale(adb_port)
+        if ok:
+            return ip, port, False
     if not candidates:
         log("Could not detect IP over USB. Trying WITHOUT cable, then network scan...")
         if allow_wireless:

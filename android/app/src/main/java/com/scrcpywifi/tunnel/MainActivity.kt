@@ -3,6 +3,7 @@ package com.scrcpywifi.tunnel
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -30,30 +31,44 @@ import java.net.Socket
  * що й вікно на ПК); тут лише стан, тексти з strings.xml і дії.
  */
 class MainActivity : Activity() {
+    private companion object {
+        const val KEY_PENDING_LINK = "pending_link"
+    }
+
     private lateinit var web: WebView
     private var pageReady = false
+    private val pendingNotices = mutableListOf<String>() // сторінка ще вантажиться
+    private var pendingLink: String? = null // чекає на «Замінити ПК?»
+    private var dialog: AlertDialog? = null
 
     private enum class Adbd { CHECKING, OK, MISSING }
     private var adbd = Adbd.CHECKING
 
     private val statusListener: (StatusBus.Status) -> Unit = { s -> runOnUiThread { render(s) } }
 
-    // Оновлення з GitHub Releases (AppUpdater.kt)
-    private var release: AppUpdater.Release? = null
-    private var updateChecked = false
-    private var updateBusy = false
-    private var installAfterPermission = false
-    private val updateFailListener: (String) -> Unit = { text ->
-        runOnUiThread {
-            updateBusy = false
-            sendUpdate(error = text)
-        }
-    }
+    // Оновлення з GitHub Releases: стан — в UpdateJob (AppUpdater.kt), він переживає поворот
+    private val updateListener: () -> Unit = { sendUpdate() }
+    private val updateFailListener: (String) -> Unit = { text -> runOnUiThread { UpdateJob.fail(text) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        handleIntent(intent)
+        UpdateJob.onChange = updateListener
+        if (savedInstanceState == null) {
+            // Вікно інсталятора могли закрити без відповіді — не лишаємо кнопку заблокованою
+            if (UpdateJob.installing) UpdateJob.reset()
+            // Запуск зі списку недавніх повторює старе посилання — його вже оброблено
+            val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+            if (!fromHistory) handleIntent(intent)
+        } else {
+            // Поворот: посилання з intent уже оброблено, повторне спарювання зупинило б тунель
+            savedInstanceState.getString(KEY_PENDING_LINK)?.let { savePairing(it) }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingLink?.let { outState.putString(KEY_PENDING_LINK, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,8 +82,9 @@ class MainActivity : Activity() {
         render(StatusBus.current)
         checkAdbd()
         UpdateBus.listener = updateFailListener
-        if (installAfterPermission && canInstall()) {
-            installAfterPermission = false
+        UpdateBus.takeMissed()?.let(updateFailListener)
+        if (UpdateJob.installAfterPermission && canInstall()) {
+            UpdateJob.installAfterPermission = false
             startUpdate()
         }
     }
@@ -80,6 +96,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (UpdateJob.onChange === updateListener) UpdateJob.onChange = null
+        dialog?.dismiss()
+        pageReady = false // фонові перевірки ще можуть повернутись сюди
         web.destroy()
         super.onDestroy()
     }
@@ -89,24 +108,51 @@ class MainActivity : Activity() {
         if (data.scheme == "scrcpywifi") savePairing(data.toString())
     }
 
+    /** Нове посилання. Інший ПК замість збереженого — лише після підтвердження:
+     *  посилання може відкрити й браузер. */
     private fun savePairing(link: String) {
-        try {
-            val cfg = PairConfig.parse(link)
-            val wasRunning = StatusBus.current.state != StatusBus.State.STOPPED
-            if (wasRunning) TunnelService.stop(this)
-            PairStore.save(this, cfg)
-            Toast.makeText(this, getString(R.string.link_saved, cfg.pcName), Toast.LENGTH_LONG).show()
-            js("App.pairSaved()")
-        } catch (e: IllegalArgumentException) {
-            Toast.makeText(this, getString(R.string.link_invalid, e.message ?: ""), Toast.LENGTH_LONG).show()
+        val cfg = try {
+            PairConfig.parse(link)
+        } catch (e: Exception) { // URISyntaxException для довільного тексту теж
+            notice(getString(R.string.link_invalid, e.message ?: ""), error = true)
+            return
         }
+        val old = PairStore.load(this)
+        if (old == null || old.samePairing(cfg)) {
+            applyPairing(cfg)
+            return
+        }
+        pendingLink = link
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.replace_title)
+            .setMessage(getString(R.string.replace_text, pcLabel(old), pcLabel(cfg)))
+            .setPositiveButton(R.string.replace_yes) { _, _ ->
+                pendingLink = null
+                applyPairing(cfg)
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> pendingLink = null }
+            .setOnCancelListener { pendingLink = null }
+            .show()
+    }
+
+    /** Назва ПК для запиту: з посилання, тож обмежуємо довжину й рядки. */
+    private fun pcLabel(cfg: PairConfig): String =
+        cfg.pcName.ifBlank { cfg.hosts.firstOrNull() ?: "?" }.replace(Regex("\\s+"), " ").take(60)
+
+    private fun applyPairing(cfg: PairConfig) {
+        val wasRunning = StatusBus.current.state != StatusBus.State.STOPPED
+        if (wasRunning) TunnelService.stop(this)
+        PairStore.save(this, cfg)
+        notice(getString(R.string.link_saved, cfg.pcName))
+        js("App.pairSaved()")
         render(StatusBus.current)
     }
 
     private fun onToggle() {
         if (StatusBus.current.state == StatusBus.State.STOPPED) {
             if (PairStore.load(this) == null) {
-                Toast.makeText(this, R.string.not_paired, Toast.LENGTH_LONG).show()
+                notice(getString(R.string.not_paired), error = true)
                 return
             }
             if (Build.VERSION.SDK_INT >= 33 &&
@@ -197,6 +243,9 @@ class MainActivity : Activity() {
             "relay_add" to R.string.relay_add,
             "relay_remove" to R.string.relay_remove,
             "relay_key_set" to R.string.relay_key_set,
+            "relay_removed" to R.string.relay_removed, // %1$s підставляє сторінка
+            "undo" to R.string.undo,
+            "close" to R.string.close,
         )
         val texts = JSONObject().put("lang", resources.configuration.locales[0].language)
         keys.forEach { (k, id) -> texts.put(k, getString(id)) }
@@ -209,7 +258,7 @@ class MainActivity : Activity() {
         val server = try {
             RelayServer.parse(address, key)
         } catch (e: IllegalArgumentException) {
-            Toast.makeText(this, getString(R.string.relay_invalid, e.message ?: ""), Toast.LENGTH_LONG).show()
+            notice(getString(R.string.relay_invalid, e.message ?: ""), error = true)
             return
         }
         PairStore.saveRelays(this, PairStore.relays(this).filterNot { it.sameServer(server) } + server)
@@ -220,7 +269,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val text = if (err == null) getString(R.string.relay_ok, server.address)
                            else getString(R.string.relay_fail, server.address, err)
-                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                notice(text, error = err != null)
             }
         }.start()
     }
@@ -230,15 +279,13 @@ class MainActivity : Activity() {
         val kept = list.filterNot { it.address == address }
         if (kept.size == list.size) return
         PairStore.saveRelays(this, kept)
-        Toast.makeText(this, getString(R.string.relay_removed, address), Toast.LENGTH_SHORT).show()
         relaysChanged()
     }
 
     /** Тунель уже працює — перезапустити, щоб він підхопив новий список серверів. */
     private fun relaysChanged() {
         if (StatusBus.current.state != StatusBus.State.STOPPED) {
-            TunnelService.stop(this)
-            TunnelService.start(this)
+            TunnelService.restart(this)
         }
         render(StatusBus.current)
     }
@@ -254,13 +301,13 @@ class MainActivity : Activity() {
             val rel = try {
                 AppUpdater.fetchLatest()
             } catch (_: Exception) {
-                if (manual) runOnUiThread { sendUpdate(error = getString(R.string.update_error)) }
+                if (manual) runOnUiThread { sendUpdate(getString(R.string.update_error)) }
                 return@Thread
             }
             runOnUiThread {
-                release = rel
-                updateChecked = true
-                sendUpdate()
+                UpdateJob.release = rel
+                UpdateJob.checked = true
+                UpdateJob.onChange?.invoke()
                 val cur = AppUpdater.currentVersion(this)
                 if (manual && (rel == null || !AppUpdater.isNewer(rel.version, cur))) {
                     Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show()
@@ -270,39 +317,36 @@ class MainActivity : Activity() {
     }
 
     private fun startUpdate() {
-        val rel = release ?: return
-        if (updateBusy) return
+        if (UpdateJob.release == null || UpdateJob.busy) return
         if (!canInstall()) {
-            installAfterPermission = true
-            Toast.makeText(this, R.string.update_allow, Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            dialog?.dismiss()
+            dialog = AlertDialog.Builder(this)
+                .setTitle(R.string.update_title)
+                .setMessage(R.string.update_allow)
+                .setPositiveButton(R.string.open_settings) { _, _ ->
+                    UpdateJob.installAfterPermission = true
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                    )
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
             return
         }
-        updateBusy = true
-        sendUpdate(busyText = getString(R.string.update_downloading_nopct))
-        Thread {
-            try {
-                val apk = AppUpdater.download(this, rel) { pct ->
-                    runOnUiThread {
-                        sendUpdate(busyText = if (pct >= 0) getString(R.string.update_downloading, pct)
-                                              else getString(R.string.update_downloading_nopct), percent = pct)
-                    }
-                }
-                runOnUiThread { sendUpdate(busyText = getString(R.string.update_installing), percent = 100) }
-                AppUpdater.install(this, apk)
-            } catch (e: Exception) {
-                runOnUiThread {
-                    updateBusy = false
-                    sendUpdate(error = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName))
-                }
-            }
-        }.start()
+        UpdateJob.start(this)
     }
 
     /** Стан оновлення для сторінки: показувати картку чи ні, тексти вже перекладені. */
-    private fun sendUpdate(busyText: String = "", percent: Int = -1, error: String = "") {
+    private fun sendUpdate(error: String = "") {
+        if (!pageReady) return // сторінка сама попросить стан, коли завантажиться
         val cur = AppUpdater.currentVersion(this)
-        val rel = release
+        val rel = UpdateJob.release
+        val busyText = when {
+            !UpdateJob.busy -> ""
+            UpdateJob.installing -> getString(R.string.update_installing)
+            UpdateJob.percent >= 0 -> getString(R.string.update_downloading, UpdateJob.percent)
+            else -> getString(R.string.update_downloading_nopct)
+        }
         val available = rel != null && AppUpdater.isNewer(rel.version, cur)
         val o = JSONObject()
             .put("version", getString(R.string.version_label, cur))
@@ -312,11 +356,17 @@ class MainActivity : Activity() {
             .put("text", if (available) getString(R.string.update_available, rel!!.version, cur) else "")
             .put("note", getString(R.string.update_note))
             .put("button", getString(R.string.update_btn))
-            .put("busy", updateBusy)
+            .put("busy", UpdateJob.busy)
             .put("busyText", busyText)
-            .put("percent", percent)
-            .put("error", error)
+            .put("percent", UpdateJob.percent)
+            .put("error", error.ifEmpty { UpdateJob.takeError() })
         js("App.update($o)")
+    }
+
+    /** Повідомлення на сторінці: системний тост на Android 12+ обрізає текст до двох рядків. */
+    private fun notice(text: String, error: Boolean = false) {
+        val code = "App.notify(${JSONObject().put("text", text).put("error", error)})"
+        if (pageReady) js(code) else pendingNotices += code
     }
 
     private fun js(code: String) {
@@ -357,7 +407,9 @@ class MainActivity : Activity() {
             sendTexts()
             render(StatusBus.current)
             sendUpdate()
-            if (!updateChecked) checkUpdate(manual = false)
+            pendingNotices.forEach { js(it) }
+            pendingNotices.clear()
+            if (!UpdateJob.checked) checkUpdate(manual = false)
         }
 
         @JavascriptInterface

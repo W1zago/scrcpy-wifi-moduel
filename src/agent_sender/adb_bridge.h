@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <atomic>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -54,6 +55,7 @@ private:
     int adb_sock_ = -1;  // сокет до 127.0.0.1:5555
     int wan_sock_ = -1;  // сокет до Receiver (TCP)
     std::atomic<bool> running_{false};
+    std::mutex wan_send_mu_;  // у WAN пишуть обидва потоки
     std::thread adb_to_wan_thread_;
     std::thread wan_to_adb_thread_;
 
@@ -74,6 +76,7 @@ private:
     void adb_to_wan_loop(); // читає з adbd, шле в WAN
     void wan_to_adb_loop(); // читає з WAN, пише в adbd
 
+    void end_session(const char* why); // закрити WAN: Receiver підключиться наново
     bool send_wan_packet(const uint8_t* data, size_t len);
     bool recv_wan_packet(std::vector<uint8_t>& out);
 

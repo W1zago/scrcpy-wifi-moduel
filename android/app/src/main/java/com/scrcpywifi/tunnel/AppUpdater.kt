@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
@@ -154,16 +156,91 @@ class InstallResultReceiver : BroadcastReceiver() {
                 } else {
                     context.getString(R.string.update_failed, msg)
                 }
-                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-                UpdateBus.failed(text)
+                // Екран відкритий — помилка в картці оновлення; ні — тост зараз і картка потім
+                if (!UpdateBus.failed(text)) Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
         }
     }
+}
+
+/**
+ * Стан оновлення живе довше за екран: після повороту нова Activity показує те саме
+ * завантаження, а не починає друге. Усі поля — лише з UI-потоку.
+ */
+object UpdateJob {
+    private val main = Handler(Looper.getMainLooper())
+
+    var release: AppUpdater.Release? = null
+    var checked = false
+    var installAfterPermission = false
+    var busy = false
+        private set
+    var installing = false // APK уже в системного інсталятора
+        private set
+    var percent = -1
+        private set
+    private var error: String? = null
+
+    /** Поточний екран: перемалювати картку оновлення. */
+    var onChange: (() -> Unit)? = null
+
+    fun start(ctx: Context) {
+        val rel = release ?: return
+        if (busy) return
+        val app = ctx.applicationContext
+        busy = true
+        installing = false
+        percent = -1
+        error = null
+        onChange?.invoke()
+        Thread {
+            try {
+                val apk = AppUpdater.download(app, rel) { pct ->
+                    main.post {
+                        percent = pct
+                        onChange?.invoke()
+                    }
+                }
+                main.post {
+                    installing = true
+                    percent = 100
+                    onChange?.invoke()
+                }
+                AppUpdater.install(app, apk)
+            } catch (e: Exception) {
+                main.post { fail(app.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)) }
+            }
+        }.start()
+    }
+
+    fun fail(text: String) {
+        reset()
+        error = text
+        onChange?.invoke()
+    }
+
+    fun reset() {
+        busy = false
+        installing = false
+        percent = -1
+    }
+
+    /** Помилка показується один раз. */
+    fun takeError(): String = (error ?: "").also { error = null }
 }
 
 /** Повідомити відкритий екран про помилку встановлення. */
 object UpdateBus {
     @Volatile
     var listener: ((String) -> Unit)? = null
-    fun failed(text: String) = listener?.invoke(text)
+    private var missed: String? = null
+
+    /** true — екран показав помилку; false — він не на передньому плані, віддамо в takeMissed(). */
+    fun failed(text: String): Boolean {
+        val l = listener
+        if (l == null) missed = text else l(text)
+        return l != null
+    }
+
+    fun takeMissed(): String? = missed.also { missed = null }
 }

@@ -20,7 +20,7 @@ import subprocess
 import threading
 import time
 
-from .common import ROOT
+from .common import ROOT, write_private
 
 STATE_DIR = ROOT / "build"
 PIN_FILE = STATE_DIR / "unlock.json"
@@ -74,18 +74,61 @@ def _read():
 
 def _write(data):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = PIN_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, PIN_FILE)
+    write_private(PIN_FILE, json.dumps(data, indent=1))
 
 
-def save_pin(ip, pin, kind="pin"):
+def save_pin(ip, pin, kind="pin", phone=""):
+    """phone — серійний номер телефону (phone_serial): PIN дістанеться лише йому."""
     with _lock:
         data = _read()
         data[ip] = _encode(pin, kind)
+        if phone:
+            data[ip]["phone"] = phone
         _write(data)
+
+
+def bind_to_phone(ip, phone):
+    """Лишити під адресою ip запис саме цього телефону (phone — серійний номер).
+
+    Адреси роздає роутер: на старій IP може опинитись інший телефон, і чужий PIN
+    з'їв би його спроби розблокування. Запис іншого телефону відкладаємо, а запис
+    цього, збережений під іншою адресою, переносимо сюди. Старі записи без номера
+    лишаються за IP, поки перше вдале розблокування не прив'яже їх до телефону. -> чи щось змінилось."""
+    if not phone:
+        return False
+    with _lock:
+        data = _read()
+
+        def move(src, dst):
+            data[dst] = data.pop(src)
+            grids = data.get("_grid", {})
+            if src in grids:
+                grids[dst] = grids.pop(src)
+
+        owner = data.get(ip, {}).get("phone", "")
+        if ip in data and owner in ("", phone):
+            return False
+        mine = next((k for k, e in data.items()
+                     if k != "_grid" and isinstance(e, dict) and e.get("phone") == phone), None)
+        if ip in data:
+            move(ip, f"phone:{owner}")
+        elif mine is None:
+            return False
+        if mine is not None:
+            move(mine, ip)
+        _write(data)
+        return True
+
+
+def bound_phone(ip):
+    """Серійний номер телефону, до якого прив'язано запис ('' — запис старий або його нема)."""
+    with _lock:
+        return _read().get(ip, {}).get("phone", "")
+
+
+def has_any_secret():
+    with _lock:
+        return any(k != "_grid" for k in _read())
 
 
 def load_secret(ip):
@@ -153,6 +196,13 @@ def _sh(serial, args, timeout=8):
         return r.returncode == 0, r.stdout or ""
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False, ""
+
+
+def phone_serial(serial):
+    """Серійний номер самого телефону (не змінюється разом з IP); "" — не прочитався."""
+    ok, out = _sh(serial, ["getprop", "ro.serialno"])
+    out = out.strip()
+    return out if ok and out != "unknown" else ""
 
 
 _LOCKED_MARKERS = ("mShowingLockscreen=true", "mDreamingLockscreen=true",

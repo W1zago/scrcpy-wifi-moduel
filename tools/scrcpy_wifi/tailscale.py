@@ -25,6 +25,14 @@ _CANDIDATES = [
 ]
 
 
+def is_tailscale_ip(ip):
+    """Чи це адреса з діапазону Tailscale (100.64.0.0/10)."""
+    try:
+        return ipaddress.ip_address((ip or "").strip()) in CGNAT_NET
+    except ValueError:
+        return False
+
+
 def find_cli():
     """Шлях до CLI tailscale або None."""
     p = shutil.which("tailscale")

@@ -79,6 +79,7 @@ class TunnelClient(
     @Volatile private var control: SSLSocket? = null
     @Volatile private var currentEndpoint: Endpoint? = null
     private val controlWriteLock = Any()
+    private val eventLock = Any()
     private val retryLock = Object()
     private var wakeRetry = false
     private val pool = Executors.newCachedThreadPool()
@@ -97,10 +98,11 @@ class TunnelClient(
         Thread(::runLoop, "tunnel-control").start()
     }
 
+    /** Після повернення звідси слухач більше не отримає жодної події. */
     fun stop() {
-        running = false
-        closeQuietly(control)
-        sockets.forEach { closeQuietly(it) }
+        synchronized(eventLock) { running = false }
+        // Не в UI-потоці: закриття TLS-сокета пише в мережу
+        Thread({ sockets.forEach { closeQuietly(it) } }, "tunnel-close").start()
         synchronized(retryLock) { wakeRetry = true; retryLock.notifyAll() }
         pool.shutdownNow()
     }
@@ -113,6 +115,11 @@ class TunnelClient(
 
     val lastGoodHost: String? get() = preferredHost
 
+    /** Подія слухачу; від зупиненого клієнта — ніколи (його місце вже міг зайняти новий). */
+    private inline fun emit(event: Listener.() -> Unit) = synchronized(eventLock) {
+        if (running) listener.event()
+    }
+
     private fun runLoop() {
         var backoff = 1000L
         while (running) {
@@ -122,14 +129,15 @@ class TunnelClient(
                 control = sock
                 currentEndpoint = ep
                 preferredHost = ep.label
-                listener.onConnected(ep.label)
+                emit { onConnected(ep.label) }
                 controlLoop(sock)
-                if (running) listener.onDisconnected("connection closed", backoff)
+                emit { onDisconnected("connection closed", backoff) }
             } catch (e: Exception) {
                 if (!running) break
-                listener.onDisconnected(e.message ?: e.javaClass.simpleName, backoff)
+                emit { onDisconnected(e.message ?: e.javaClass.simpleName, backoff) }
             } finally {
                 closeQuietly(control)
+                control?.let { sockets.remove(it) }
                 control = null
             }
             if (!running) break
@@ -156,7 +164,7 @@ class TunnelClient(
         var last: Exception? = null
         for (ep in order) {
             if (!running) break
-            listener.onConnecting(ep.label)
+            emit { onConnecting(ep.label) }
             try {
                 return ep to openAuthed(ep, "control", 0)
             } catch (e: Exception) {
@@ -166,9 +174,12 @@ class TunnelClient(
         throw last ?: IOException("no PC address")
     }
 
+    /** Сокет одразу в [sockets], щоб stop() обірвав і незавершене підключення; прибирає викликач. */
     private fun openAuthed(ep: Endpoint, role: String, connId: Int): SSLSocket {
         val raw = Socket()
+        sockets.add(raw)
         try {
+            if (!running) throw IOException("stopped")
             val (host, port) = when (ep) {
                 is Endpoint.Direct -> ep.host to cfg.port
                 is Endpoint.Relay -> ep.server.host to ep.server.port
@@ -202,10 +213,14 @@ class TunnelClient(
             if (resp.optString("t") != "ok") {
                 throw IOException("PC rejected the phone: ${resp.optString("msg")} (pair again)")
             }
+            sockets.add(s)
+            if (!running) throw IOException("stopped")
             return s
         } catch (e: Exception) {
             closeQuietly(raw)
             throw e
+        } finally {
+            sockets.remove(raw)
         }
     }
 
@@ -240,7 +255,7 @@ class TunnelClient(
             adbd.tcpNoDelay = true
         } catch (e: IOException) {
             closeQuietly(adbd)
-            listener.onAdbdUnreachable(cfg.adbdPort)
+            emit { onAdbdUnreachable(cfg.adbdPort) }
             runCatching {
                 sendControl(JSONObject().put("t", "fail").put("id", id)
                     .put("msg", "adbd not reachable on the phone (127.0.0.1:${cfg.adbdPort})"))
@@ -257,7 +272,6 @@ class TunnelClient(
         }
         tunnel.soTimeout = 0
         sockets.add(adbd)
-        sockets.add(tunnel)
         report(active.incrementAndGet())
         try {
             val down = pool.submit { pump(tunnel.inputStream, adbd.outputStream, bytesDown) }
@@ -289,7 +303,7 @@ class TunnelClient(
         }
     }
 
-    private fun report(activeNow: Int) = listener.onTraffic(activeNow, bytesUp.get(), bytesDown.get())
+    private fun report(activeNow: Int) = emit { onTraffic(activeNow, bytesUp.get(), bytesDown.get()) }
 
     fun traffic(): Triple<Int, Long, Long> = Triple(active.get(), bytesUp.get(), bytesDown.get())
 

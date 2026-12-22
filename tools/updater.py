@@ -177,8 +177,137 @@ def stage_archive(archive, staging):
     return staging
 
 
+# Теки програми: у резервну копію йдуть цілком, а файли, яких у новій версії вже нема,
+# з них прибираються. Усе інше (build/, logs/, backup_v*) — дані користувача, їх не чіпаємо.
+PROGRAM_DIRS = ("tools", "ui", "scripts", "src")
+
+_BAT = r"""@echo off
+setlocal
+chcp 65001 >nul
+cd /d "%~dp0"
+set "STAGING=@STAGING@"
+set "BACKUP=@BACKUP@"
+set "RC=%SystemRoot%\System32\robocopy.exe"
+rem /R /W: without them robocopy retries a locked file a million times
+set "OPT=/R:3 /W:2 /NP /NDL /NJH /NJS /LOG+:logs\update.log"
+set "SKIP=/XD node_modules __pycache__"
+echo [Update] Installing the new version...
+if not exist logs mkdir logs
+>logs\update.log echo Update to @VERSION@
+@WAIT@
+if exist "%BACKUP%" rmdir /S /Q "%BACKUP%"
+mkdir "%BACKUP%"
+"%RC%" . "%BACKUP%" /XF apply_update.bat %OPT%
+if errorlevel 8 goto :NOBACKUP
+for %%D in (@DIRS@) do if exist "%%D\" (
+  "%RC%" "%%D" "%BACKUP%\%%D" /E %SKIP% %OPT%
+  if errorlevel 8 goto :NOBACKUP
+)
+if exist "build\" "%RC%" build "%BACKUP%\build" agent_* /S %OPT%
+if errorlevel 8 goto :NOBACKUP
+rem VERSION goes last: it must change only when everything else is in place
+"%RC%" "%STAGING%" . /E /XF "%STAGING%\VERSION" %OPT%
+if errorlevel 8 goto :ROLLBACK
+for %%D in (@DIRS@) do if exist "%STAGING%\%%D\" "%RC%" "%STAGING%\%%D" "%%D" /MIR %SKIP% %OPT%
+(>VERSION echo @VERSION@) || goto :ROLLBACK
+rmdir /S /Q "@CLEANUP@"
+echo [Update] Done. Restart START.bat
+goto :END
+
+:NOBACKUP
+set "WHY=could not back up the old files, nothing was changed"
+goto :FAILED
+
+:ROLLBACK
+echo [Update] Copying failed, restoring the old version...
+set "WHY=some files are in use or not writable, the old version was restored"
+"%RC%" "%BACKUP%" . /E %OPT%
+if errorlevel 8 set "WHY=and the old version was not fully restored, copy it back from %BACKUP%"
+for %%D in (@DIRS@) do if exist "%BACKUP%\%%D\" "%RC%" "%BACKUP%\%%D" "%%D" /MIR %SKIP% %OPT%
+
+:FAILED
+rmdir /S /Q "@CLEANUP@"
+echo [Update] FAILED: %WHY%.
+>>logs\update.log echo FAILED: %WHY%.
+start "Update failed" cmd /c "echo Update to @VERSION@ failed: %WHY%.& echo.& echo Details: logs\update.log& echo.& pause"
+
+:END
+@RELAUNCH@
+(goto) 2>nul & del "%~f0"
+"""
+
+_SH = r"""#!/usr/bin/env bash
+set -u -o pipefail
+cd "$(dirname "$0")" || exit 1
+STAGING="@STAGING@"
+BACKUP="@BACKUP@"
+DIRS="@DIRS@"
+mkdir -p logs
+echo "Update to @VERSION@" > logs/update.log
+@WAIT@
+# prune REF: remove program files that REF does not have
+prune() {
+  local d f
+  for d in $DIRS; do
+    [ -d "$1/$d" ] && [ -d "$d" ] || continue
+    find "$d" \( -name node_modules -o -name __pycache__ \) -prune -o -type f -print0 |
+      while IFS= read -r -d '' f; do [ -e "$1/$f" ] || rm -f "$f"; done
+  done
+}
+backup() {
+  rm -rf "$BACKUP" && mkdir -p "$BACKUP" || return 1
+  find . -maxdepth 1 -type f ! -name apply_update.sh -exec cp -p {} "$BACKUP/" \; || return 1
+  local d f
+  for d in $DIRS; do
+    [ -d "$d" ] || continue
+    tar cf - --exclude=node_modules --exclude=__pycache__ "$d" | tar xf - -C "$BACKUP" || return 1
+  done
+  for f in build/agent_*; do
+    [ -f "$f" ] || continue
+    mkdir -p "$BACKUP/build" && cp -p "$f" "$BACKUP/build/" || return 1
+  done
+}
+WHY=""
+if ! backup 2>>logs/update.log; then
+  WHY="could not back up the old files, nothing was changed"
+else
+  # VERSION goes last: it must change only when everything else is in place
+  rm -f "$STAGING/VERSION"
+  if cp -r --remove-destination "$STAGING/." ./ 2>>logs/update.log; then
+    prune "$STAGING"
+    echo '@VERSION@' > VERSION
+    chmod +x START.sh START_CONSOLE.sh START_UI.sh 2>/dev/null || true
+  else
+    WHY="some files could not be written, the old version was restored"
+    cp -rp --remove-destination "$BACKUP/." ./ 2>>logs/update.log ||
+      WHY="and the old version was not fully restored, copy it back from $BACKUP"
+    prune "$BACKUP"
+  fi
+fi
+rm -rf "@CLEANUP@"; rm -f "$0"
+if [ -z "$WHY" ]; then
+  echo '[Update] Done. Restart ./START.sh'
+else
+  echo "FAILED: $WHY." >> logs/update.log
+  echo "[Update] FAILED: $WHY. Details: logs/update.log"
+  command -v notify-send >/dev/null 2>&1 &&
+    notify-send "scrcpy Wi-Fi" "Update failed: $WHY. Details: logs/update.log"
+fi
+@RELAUNCH@
+"""
+
+
+def _fill(template, **values):
+    for key, value in values.items():
+        template = template.replace(f"@{key}@", value)
+    return template
+
+
 def write_apply_script(staging, new_version, wait_pid=0, relaunch=""):
     """Генерує apply-скрипт, який застосовується ПІСЛЯ виходу Python.
+
+    Скрипт робить повну копію програми в backup_v<стара>/, копіює нові файли, прибирає
+    зниклі, і лише тоді міняє VERSION. Не скопіювалось — повертає стару версію і каже про це.
 
     wait_pid — дочекатися завершення цього процесу (до ~30 с) перед копіюванням;
     relaunch — ім'я лаунчера без розширення (START / START_UI), запустити після.
@@ -187,66 +316,38 @@ def write_apply_script(staging, new_version, wait_pid=0, relaunch=""):
     # prepare_update кладе staging у власну теку mkdtemp(prefix="scrcpy_update_") —
     # прибираємо її цілком, а не лише staging (інакше в %TEMP% лишаються порожні теки)
     cleanup = str(staging.parent if staging.parent.name.startswith(TMP_PREFIX) else staging)
-    staging = str(staging)
+    common = {"STAGING": str(staging), "CLEANUP": cleanup, "VERSION": new_version,
+              "BACKUP": f"backup_v{current_version()}", "DIRS": " ".join(PROGRAM_DIRS)}
     if os.name == "nt":
         script = ROOT / "apply_update.bat"
-        backup = f"backup_v{current_version()}"
-        wait = ""
+        wait = again = ""
         if wait_pid:
-            wait = ("set /a WAITN=0\r\n"
-                    ":WAITPID\r\n"
-                    # Повні шляхи: у PATH може бути find/timeout з Git for Windows
-                    f"\"%SystemRoot%\\System32\\tasklist.exe\" /NH /FI \"PID eq {int(wait_pid)}\" 2>nul"
-                    f" | \"%SystemRoot%\\System32\\find.exe\" \" {int(wait_pid)} \" >nul\r\n"
-                    "if errorlevel 1 goto :APPLY\r\n"
-                    "set /a WAITN+=1\r\n"
-                    "if %WAITN% GEQ 30 goto :APPLY\r\n"
-                    "\"%SystemRoot%\\System32\\PING.EXE\" -n 2 127.0.0.1 >nul\r\n"
-                    "goto :WAITPID\r\n"
-                    ":APPLY\r\n")
-        again = ""
+            # Повні шляхи: у PATH може бути find/timeout з Git for Windows
+            wait = ("set /a WAITN=0\n"
+                    ":WAITPID\n"
+                    f'"%SystemRoot%\\System32\\tasklist.exe" /NH /FI "PID eq {int(wait_pid)}" 2>nul'
+                    f' | "%SystemRoot%\\System32\\find.exe" " {int(wait_pid)} " >nul\n'
+                    "if errorlevel 1 goto :APPLY\n"
+                    "set /a WAITN+=1\n"
+                    "if %WAITN% GEQ 30 goto :APPLY\n"
+                    '"%SystemRoot%\\System32\\PING.EXE" -n 2 127.0.0.1 >nul\n'
+                    "goto :WAITPID\n"
+                    ":APPLY")
         if relaunch:
-            again = f"start \"\" \"%~dp0{relaunch}.bat\"\r\n"
-        script.write_text(
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            "cd /d \"%~dp0\"\r\n"
-            "echo [Update] Installing the new version...\r\n"
-            + wait +
-            f"if exist \"{backup}\" rmdir /S /Q \"{backup}\"\r\n"
-            f"mkdir \"{backup}\"\r\n"
-            "xcopy \"tools\" \"" + backup + "\\tools\\\" /E /I /Y >nul\r\n"
-            "copy /Y VERSION \"" + backup + "\\\" >nul\r\n"
-            f"robocopy \"{staging}\" \".\" /E /NFL /NDL /NJH /NJS\r\n"
-            f"echo {new_version} > VERSION\r\n"
-            f"rmdir /S /Q \"{cleanup}\"\r\n"
-            "echo [Update] Done. Restart START.bat\r\n"
-            + again +
-            "(goto) 2>nul & del \"%~f0\"\r\n",
-            encoding="utf-8", newline="")
+            again = f'start "" "%~dp0{relaunch}.bat"'
+        text = _fill(_BAT, WAIT=wait, RELAUNCH=again, **common)
+        script.write_text(text.replace("\n", "\r\n"), encoding="utf-8", newline="")
     else:
         script = ROOT / "apply_update.sh"
-        backup = f"backup_v{current_version()}"
-        wait = ""
+        wait = again = ""
         if wait_pid:
             wait = (f"for _ in $(seq 30); do kill -0 {int(wait_pid)} 2>/dev/null || break; "
-                    "sleep 1; done\n")
-        again = ""
+                    "sleep 1; done")
         if relaunch:
             again = (f"[ -x ./{relaunch}.sh ] && setsid ./{relaunch}.sh >/dev/null 2>&1 "
-                     "< /dev/null &\n")
-        script.write_text(
-            "#!/usr/bin/env bash\nset -u\ncd \"$(dirname \"$0\")\"\n"
-            + wait +
-            f"rm -rf \"{backup}\"; mkdir -p \"{backup}\"\n"
-            f"cp -r tools VERSION \"{backup}/\" 2>/dev/null || true\n"
-            f"cp -r \"{staging}/.\" ./\n"
-            f"echo '{new_version}' > VERSION\n"
-            f"chmod +x START.sh START_CONSOLE.sh START_UI.sh 2>/dev/null || true\n"
-            f"rm -rf \"{cleanup}\"; rm -f \"$0\"\n"
-            "echo '[Update] Done. Restart ./START.sh'\n"
-            + again,
-            encoding="utf-8", newline="")
+                     "< /dev/null &")
+        script.write_text(_fill(_SH, WAIT=wait, RELAUNCH=again, **common),
+                          encoding="utf-8", newline="")
         script.chmod(0o755)
     return script
 
@@ -314,7 +415,7 @@ def run_update(yes=False):
             return 0
     try:
         print("[Update] Downloading and unpacking...")
-        script = prepare_update(info)
+        script = prepare_update(info, wait_pid=os.getpid())
     except Exception as e:
         print(f"[Update] FAILED: {e}")
         return 1

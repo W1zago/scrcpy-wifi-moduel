@@ -243,6 +243,41 @@ class SessionUnlockTest(_TempPins):
         self.assertEqual(self._result()["state"], "unlocked")
         self.assertEqual(unlock.load_pin("10.0.0.5"), "4829")
 
+    def test_unverified_pin_is_not_saved(self):
+        for state in ("already", "unknown"):
+            s = self._session()
+            with mock.patch.object(s, "_serial_for", return_value="s"), \
+                    mock.patch.object(unlock, "phone_serial", return_value="AAA"), \
+                    mock.patch.object(unlock, "unlock", return_value=state):
+                s.unlock("10.0.0.5", "4829")
+            self.assertTrue(self._result()["not_saved"])
+            self.assertFalse(unlock.has_pin("10.0.0.5"))
+
+    def _saved_unlock(self, ip, phone):
+        s = self._session()
+        with mock.patch.object(s, "_serial_for", return_value="s"), \
+                mock.patch.object(unlock, "phone_serial", return_value=phone), \
+                mock.patch.object(unlock, "unlock", return_value="unlocked") as u:
+            s.unlock(ip)
+        return u
+
+    def test_other_phone_at_same_ip_does_not_get_the_pin(self):
+        unlock.save_pin("10.0.0.5", "4829", "pin", "AAA")
+        self._saved_unlock("10.0.0.5", "BBB").assert_not_called()
+        self.assertEqual(self._result()["state"], "need_pin")
+        # номер не прочитався — теж не вгадуємо
+        unlock.save_pin("10.0.0.6", "1111", "pin", "CCC")
+        self._saved_unlock("10.0.0.6", "").assert_not_called()
+        self.assertEqual(self._result()["state"], "error")
+        # перший телефон отримав нову адресу — його PIN знайшовся
+        u = self._saved_unlock("10.0.0.9", "AAA")
+        u.assert_called_once_with("s", "4829", "pin", "10.0.0.9")
+
+    def test_old_record_is_bound_on_first_unlock(self):
+        unlock.save_pin("10.0.0.5", "4829")
+        self._saved_unlock("10.0.0.5", "AAA").assert_called_once()
+        self.assertEqual(unlock.bound_phone("10.0.0.5"), "AAA")
+
     def test_wrong_pin_is_forgotten(self):
         unlock.save_pin("10.0.0.5", "0000")
         s = self._session()

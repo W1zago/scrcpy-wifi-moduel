@@ -2,9 +2,12 @@
 import os
 import shutil
 import subprocess
+import tempfile
+import webbrowser
 from pathlib import Path
 
-from .common import _stdin_interactive, ask_yes_no, log, log_cmd
+from . import settings
+from .common import _stdin_interactive, ask_yes_no, log, log_cmd, message_box
 
 
 def _electron_bin_path(ui_dir):
@@ -96,25 +99,31 @@ def _repair_electron_dist(ui_dir):
         else:
             log(f"Unknown architecture for manual Electron repair: {mach}")
             return False
-        url = f"https://github.com/electron/electron/releases/download/v{ver}/electron-v{ver}-linux-{arch}.zip"
+        plat = {"nt": "win32"}.get(os.name, "darwin" if platform.system() == "Darwin" else "linux")
+        url = ("https://github.com/electron/electron/releases/download/"
+               f"v{ver}/electron-v{ver}-{plat}-{arch}.zip")
         log(f"Fetching the Electron binary manually: {url}")
-        tmp = Path("/tmp/electron-fix.zip")
+        fd, tmp = tempfile.mkstemp(prefix="electron-fix-", suffix=".zip")
+        os.close(fd)
         try:
-            urllib.request.urlretrieve(url, str(tmp))
+            urllib.request.urlretrieve(url, tmp)
         except Exception as e:
             log(f"Failed to download Electron: {e}")
+            os.unlink(tmp)
             return False
         try:
             dist.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(str(tmp), "r") as z:
+            with zipfile.ZipFile(tmp, "r") as z:
                 z.extractall(str(dist))
         except Exception as e:
             log(f"Failed to unpack Electron: {e}")
             return False
+        finally:
+            os.unlink(tmp)
         try:
             pt = edir / "path.txt"
             if not pt.exists():
-                pt.write_text("dist/electron", encoding="utf-8")
+                pt.write_text(exe.name, encoding="utf-8")
         except Exception:
             pass
         try:
@@ -130,84 +139,114 @@ def _repair_electron_dist(ui_dir):
         return False
 
 
+MB_YESNO, MB_ICONWARNING, MB_ICONQUESTION, IDYES = 0x4, 0x30, 0x20, 6
+NODE_URL = "https://nodejs.org/"
+
+
+def _confirm_ui_install():
+    """Чи ставити залежності вікна: питання в терміналі, а без консолі — вікном Windows."""
+    if settings.HIDDEN:
+        return message_box(
+            "Вікну програми потрібні додаткові файли (приблизно 400 МБ).\n"
+            "Це робиться один раз і триває 1-3 хвилини.\n\nВстановити зараз?",
+            "scrcpy Wi-Fi", MB_YESNO | MB_ICONQUESTION) == IDYES
+    return _stdin_interactive() and ask_yes_no(
+        "Install CyberDeck UI dependencies now (cd ui && npm install, 1-3 min, one-time)?",
+        default_yes=True)
+
+
+def _report_no_node():
+    log("Electron UI skipped: npm not found in PATH "
+        f"(install Node.js LTS from {NODE_URL}). Continuing in the console...")
+    if settings.HIDDEN and message_box(
+            "Для вікна програми потрібен Node.js, а на цьому ПК його не знайдено.\n\n"
+            "Встановіть версію LTS і запустіть програму ще раз.\n\n"
+            f"Відкрити сторінку завантаження {NODE_URL}?",
+            "scrcpy Wi-Fi", MB_YESNO | MB_ICONWARNING) == IDYES:
+        try:
+            webbrowser.open(NODE_URL)
+        except Exception:
+            pass
+
+
+def _install_ui_deps(ui_dir, npm):
+    """npm install у ui/ з обхідними шляхами для заблокованого postinstall Electron."""
+    electron_exe = _electron_bin_path(ui_dir)
+    log("Installing UI dependencies - do not close the window...")
+    inst = [npm, "install", "--no-audit", "--no-fund"]
+    if os.name == "nt" and str(npm).lower().endswith((".cmd", ".bat")):
+        inst = ["cmd", "/c"] + inst
+    # Без консолі людина кілька хвилин не бачила б нічого — показуємо npm в окремому вікні
+    flags = subprocess.CREATE_NEW_CONSOLE if settings.HIDDEN and os.name == "nt" else 0
+    try:
+        log_cmd(["npm", "install", "--no-audit", "--no-fund"])
+        r = subprocess.run(inst, cwd=str(ui_dir), timeout=900, creationflags=flags)
+        # npm 12 блокить postinstall за замовчуванням (allowScripts).
+        # approve пробуємо завжди коли бінарника нема (ls до install
+        # каже "No packages..." бо node_modules ще нема; на npm 12
+        # команда — `npm approve-scripts`, старий alias теж пробуємо).
+        if not electron_exe.exists() and (ui_dir / "node_modules" / "electron").exists():
+            log("npm: no Electron binary - trying to allow postinstall...")
+            for cmd in (["approve-scripts", "electron"],
+                        ["install-scripts", "approve", "electron"]):
+                _quiet_run(inst[:-3] + cmd, ui_dir, 60)
+            log_cmd(["npm", "install", "--no-audit", "--no-fund"])
+            r = subprocess.run(inst, cwd=str(ui_dir), timeout=900, creationflags=flags)
+            if not electron_exe.exists():
+                # Прапорець напряму + ручний install.js
+                # (ручний обходить і блок, і битий extract-zip на Node 26).
+                _quiet_run(inst + ["--allow-scripts=electron"], ui_dir, 600)
+            install_js = ui_dir / "node_modules" / "electron" / "install.js"
+            if not electron_exe.exists() and install_js.is_file():
+                log("Trying manual node install.js...")
+                _quiet_run([shutil.which("node") or "node", str(install_js)], ui_dir, 300)
+            # Node 24/26 + Electron: install.js мовчки лишає
+            # тільки locales/ — дотягуємо офіційний zip самі.
+            if not electron_exe.exists():
+                _repair_electron_dist(ui_dir)
+        if electron_exe.exists():
+            log("UI dependencies installed.")
+            return True
+        log(f"npm install exited with code {r.returncode}. "
+            "If Electron does not start - try manually: cd ui && npm install, "
+            "npm 12: npm approve-scripts electron && npm install. "
+            "Node 26 breaks Electron unpacking: Node 20 LTS is required "
+            "(nvm install 20 && nvm use 20).")
+    except Exception as e:
+        log(f"npm install failed ({e}) - continuing without CyberDeck.")
+    if settings.HIDDEN:
+        message_box("Не вдалося встановити файли для вікна програми.\n\n"
+                    "Перевірте інтернет і запустіть START.bat debug — там видно причину.",
+                    "scrcpy Wi-Fi", MB_ICONWARNING)
+    return False
+
+
+def _quiet_run(cmd, cwd, timeout):
+    try:
+        subprocess.run(cmd, cwd=str(cwd), timeout=timeout, capture_output=True)
+    except Exception:
+        pass
+
+
 def electron_launch_cmd(ui_dir):
     """Команда запуску вікна CyberDeck з --parent-python або None, якщо Electron недоступний.
 
-    Якщо ui/node_modules нема — в інтерактивному терміналі пропонує npm install
-    (з усіма обхідними шляхами для заблокованого postinstall Electron).
+    Якщо пакетів вікна ще нема — пропонує npm install (у терміналі, а без консолі —
+    вікном Windows). Відмовились або не вийшло — None: `npm start` без них лише впаде.
     """
     electron_exe = _electron_bin_path(ui_dir)
-    if not electron_exe.exists() and not (ui_dir / "node_modules").exists():
-        log("Electron UI: no ui/node_modules - CyberDeck cannot start without it.")
-        _npm_try = shutil.which("npm.cmd") or shutil.which("npm")
-        if _npm_try and _stdin_interactive() and ask_yes_no(
-                "Install CyberDeck UI dependencies now (cd ui && npm install, 1-3 min, one-time)?",
-                default_yes=True):
-            log("Installing UI dependencies - do not close the window...")
-            _inst = [_npm_try, "install", "--no-audit", "--no-fund"]
-            if os.name == "nt" and str(_npm_try).lower().endswith((".cmd", ".bat")):
-                _inst = ["cmd", "/c"] + _inst
-            try:
-                log_cmd(["npm", "install", "--no-audit", "--no-fund"])
-                _ir = subprocess.run(_inst, cwd=str(ui_dir), timeout=600)
-                # npm 12 блокить postinstall за замовчуванням (allowScripts).
-                # approve пробуємо завжди коли бінарника нема (ls до install
-                # каже "No packages..." бо node_modules ще нема; на npm 12
-                # команда — `npm approve-scripts`, старий alias теж пробуємо).
-                if not electron_exe.exists():
-                    try:
-                        log("npm: no Electron binary - trying to allow postinstall...")
-                        for _cmd in (["approve-scripts", "electron"],
-                                     ["install-scripts", "approve", "electron"]):
-                            try:
-                                subprocess.run([_npm_try] + _cmd,
-                                               cwd=str(ui_dir), timeout=60,
-                                               capture_output=True)
-                            except Exception:
-                                pass
-                        log_cmd(["npm", "install", "--no-audit", "--no-fund"])
-                        _ir = subprocess.run(_inst, cwd=str(ui_dir), timeout=600)
-                        if not electron_exe.exists():
-                            # Прапорець напряму + ручний install.js
-                            # (ручний обходить і блок, і битий extract-zip на Node 26).
-                            try:
-                                subprocess.run(_inst + ["--allow-scripts=electron"],
-                                               cwd=str(ui_dir), timeout=600,
-                                               capture_output=True)
-                            except Exception:
-                                pass
-                            _ij = ui_dir / "node_modules" / "electron" / "install.js"
-                            if not electron_exe.exists() and _ij.is_file():
-                                log("Trying manual node install.js...")
-                                try:
-                                    subprocess.run([shutil.which("node") or "node", str(_ij)],
-                                                   cwd=str(ui_dir), timeout=300)
-                                except Exception:
-                                    pass
-                            # Node 24/26 + Electron: install.js мовчки лишає
-                            # тільки locales/ — дотягуємо офіційний zip самі.
-                            if not electron_exe.exists():
-                                try:
-                                    _repair_electron_dist(ui_dir)
-                                    electron_exe = _electron_bin_path(ui_dir)
-                                except Exception:
-                                    pass
-                    except Exception:
-                        pass
-                if _ir.returncode == 0 and electron_exe.exists():
-                    log("UI dependencies installed.")
-                else:
-                    log(f"npm install exited with code {_ir.returncode}. "
-                        "If Electron does not start - try manually: cd ui && npm install, "
-                        "npm 12: npm approve-scripts electron && npm install. "
-                        "Node 26 breaks Electron unpacking: Node 20 LTS is required "
-                        "(nvm install 20 && nvm use 20).")
-            except Exception as e:
-                log(f"npm install failed ({e}) - continuing without CyberDeck.")
-        else:
-            log("Once, run manually: cd ui && npm install "
-                "(needs Node.js LTS from https://nodejs.org). "
-                "Trying to launch via npm for now...")
+    if not electron_exe.exists() and not (ui_dir / "node_modules" / "electron").exists():
+        log("Electron UI: ui/node_modules is not installed - CyberDeck cannot start without it.")
+        npm = shutil.which("npm.cmd") or shutil.which("npm")
+        if not npm:
+            _report_no_node()
+            return None
+        if not _confirm_ui_install():
+            log("Electron UI skipped. Once, run manually: cd ui && npm install. "
+                "Continuing in the console...")
+            return None
+        if not _install_ui_deps(ui_dir, npm) and not (ui_dir / "node_modules" / "electron").exists():
+            return None
     if electron_exe.exists():
         cmd = [str(electron_exe), str(ui_dir), "--parent-python"]
         # Root на Linux: Chromium відмовляється без --no-sandbox, main.js теж додає

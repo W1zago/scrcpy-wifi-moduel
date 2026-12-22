@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <thread>
 #include <atomic>
+#include <mutex>
 #include <vector>
 #include <chrono>
 
@@ -43,18 +44,21 @@ public:
     TcpTransport() : sock_(INVALID_SOCKET) {}
     ~TcpTransport() { disconnect(); }
 
+    // Викликає main до старту потоків, далі — лише потік прийому (reconnect).
     bool connect(const char* host, uint16_t port) {
+        host_ = host;
+        port_ = port;
         WSADATA wsa;
         WSAStartup(MAKEWORD(2,2), &wsa);
-        sock_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (sock_ == INVALID_SOCKET) return false;
+        SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (s == INVALID_SOCKET) return false;
 
         // TCP_NODELAY — критично для ADB (маленькі повідомлення)
         BOOL nodelay = TRUE;
-        setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, (char*)&nodelay, sizeof(nodelay));
+        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (char*)&nodelay, sizeof(nodelay));
         // Keepalive
         BOOL keepalive = TRUE;
-        setsockopt(sock_, SOL_SOCKET, SO_KEEPALIVE, (char*)&keepalive, sizeof(keepalive));
+        setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (char*)&keepalive, sizeof(keepalive));
         // BBR або CUBIC — на Windows за замовчуванням CUBIC, для WAN ок
 
         sockaddr_in addr = {};
@@ -63,27 +67,36 @@ public:
         inet_pton(AF_INET, host, &addr.sin_addr);
 
         printf("[TCP] Connecting to %s:%u...\n", host, port);
-        if (::connect(sock_, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
+        if (::connect(s, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
             fprintf(stderr, "[TCP] connect failed: %d\n", WSAGetLastError());
-            closesocket(sock_);
-            sock_ = INVALID_SOCKET;
+            closesocket(s);
             return false;
         }
+        std::lock_guard<std::mutex> lock(send_mu_);
+        sock_ = s;
         printf("[TCP] Connected to %s:%u\n", host, port);
         return true;
     }
 
+    bool reconnect() {
+        disconnect();
+        return connect(host_.c_str(), port_);
+    }
+
     void disconnect() {
-        if (sock_ != INVALID_SOCKET) {
-            closesocket(sock_);
-            sock_ = INVALID_SOCKET;
-        }
+        // shutdown без блокування: розбудить send()/recv(), що чекають на мертвому з'єднанні
+        SOCKET s = sock_;
+        if (s != INVALID_SOCKET) shutdown(s, SD_BOTH);
+        std::lock_guard<std::mutex> lock(send_mu_);
+        s = sock_.exchange(INVALID_SOCKET);
+        if (s != INVALID_SOCKET) closesocket(s);
     }
 
     bool is_connected() const { return sock_ != INVALID_SOCKET; }
 
     // Відправити: [len:4 BE][data]
     bool send_packet(const uint8_t* data, size_t len) {
+        std::lock_guard<std::mutex> lock(send_mu_); // пакети з різних потоків не переплітаються
         if (sock_ == INVALID_SOCKET) return false;
         uint32_t be_len = hton32((uint32_t)len);
         if (send_all((uint8_t*)&be_len, 4) != 4) return false;
@@ -129,7 +142,10 @@ public:
     SOCKET raw_socket() const { return sock_; }
 
 private:
-    SOCKET sock_;
+    std::atomic<SOCKET> sock_;
+    std::mutex send_mu_;
+    std::string host_;
+    uint16_t port_ = 0;
 };
 
 // ============================================================================
@@ -143,6 +159,9 @@ static UrbPool      g_pool;
 static FecDecoder   g_fec_decoder;
 static std::atomic<bool> g_running{true};
 static std::atomic<uint32_t> g_seqnum{100};
+static bool g_simulate = false;
+static bool g_has_device = false;   // віртуальний пристрій створено (--vhci)
+static VhciDeviceInfo g_device;
 // Jitter-буфер в мс (default JITTER_BUFFER_MS=30; на повільному каналі/хотспоті
 // auto_run.py передає більше через --jitter-ms, щоб згладити джиттер WAN)
 static unsigned g_jitter_ms = JITTER_BUFFER_MS;
@@ -162,6 +181,23 @@ static RingBuffer<JitterEntry, 256> g_jitter_buf;
 // Потік 1: Мережа -> VHCI
 // ============================================================================
 
+void simulate_adb_handshake(TcpTransport* transport);
+
+// Зв'язок обірвався: тримаємо пристрій у GHOST і підключаємось знову, поки не вийде.
+static void reconnect_loop(TcpTransport* transport) {
+    fprintf(stderr, "[RECV] recv failed, entering GHOST\n");
+    g_ghost.on_disconnected();  // 30 с відлічує on_tick у головному потоці
+    while (g_running && !transport->reconnect()) {
+        for (int i = 0; i < 10 && g_running; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (!g_running) return;
+    printf("[RECV] Reconnected to the sender\n");
+    // Не встигли за 30 с — пристрій уже прибрано, створюємо його знову
+    if (g_has_device && !g_ghost.is_ghost()) g_vhci.add_device(g_device);
+    if (g_simulate) simulate_adb_handshake(transport);
+}
+
 void network_to_vhci_loop(TcpTransport* transport) {
     printf("[RECV] Network->VHCI thread started\n");
     std::vector<uint8_t> pkt;
@@ -169,11 +205,7 @@ void network_to_vhci_loop(TcpTransport* transport) {
     while (g_running) {
         if (!transport->recv_packet(pkt)) {
             if (!g_running) break;
-            fprintf(stderr, "[RECV] recv failed, entering GHOST\n");
-            g_ghost.on_disconnected();
-            // Чекаємо реконекту
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            g_ghost.on_tick();
+            reconnect_loop(transport);
             continue;
         }
 
@@ -285,7 +317,7 @@ void network_to_vhci_loop(TcpTransport* transport) {
             g_pool.release(slot);
 
         } else if (cmd == USBIP_CMD_PONG) {
-            printf("[RECV] PONG received\n");
+            // кожні 500 мс — у лог не пишемо
         } else if (cmd == USBIP_CMD_HELLO) {
             printf("[RECV] HELLO from sender\n");
         } else {
@@ -515,19 +547,22 @@ int main(int argc, char* argv[]) {
             fprintf(stderr, "[MAIN] VHCI open failed, continuing in SIMULATION mode\n");
             // Не виходимо — працюємо в симуляції
         } else {
-            VhciDeviceInfo info;
+            VhciDeviceInfo& info = g_device;
             info.busnum = 1;
             info.devnum = 2;
             info.vendor = 0x18D1;
             info.product = 0x4EE7;
             memcpy(info.bus_id, "1-1", 4);
             g_vhci.add_device(info);
+            g_has_device = true;
             g_vhci.start_completion_thread();
         }
     } else {
         printf("[MAIN] VHCI disabled - running in network-only mode (no Device Manager device)\n");
         printf("[MAIN] Use --vhci to create real USB device (requires usbip-win2 driver)\n");
     }
+
+    g_simulate = simulate;
 
     // Підключаємося до Sender
     TcpTransport transport;

@@ -29,7 +29,6 @@ import hashlib
 import hmac
 import ipaddress
 import json
-import os
 import secrets
 import socket
 import ssl
@@ -38,7 +37,7 @@ import time
 import urllib.parse
 
 from . import selfcert
-from .common import ROOT, log
+from .common import ROOT, log, make_private, write_private
 
 PROTO_VERSION = 1
 DEFAULT_TUNNEL_PORT = 29555
@@ -79,6 +78,8 @@ class TunnelState:
     def ensure_cert(self):
         """Створити сертифікат ПК при першому запуску. -> SHA-256 відбиток."""
         with self._lock:
+            for name in ("key.pem", "devices.json", "relays.json"):
+                make_private(self.dir / name)  # файли, створені старими версіями
             if self.cert_path.exists() and self.key_path.exists():
                 return selfcert.fingerprint_of_pem(self.cert_path)
             self.dir.mkdir(parents=True, exist_ok=True)
@@ -98,9 +99,8 @@ class TunnelState:
 
     def _write(self, items):
         self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.devices_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"devices": items}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.devices_path)
+        write_private(self.devices_path,
+                      json.dumps({"devices": items}, ensure_ascii=False, indent=1))
 
     def new_device(self, name="", hosts=None):
         """Новий запис спарювання (свій секрет і свій локальний порт)."""
@@ -355,14 +355,19 @@ class TunnelServer:
                         "local_port": int(c.dev.get("local_port", 0))})
         return out
 
-    def wait_for_phone(self, timeout=None):
-        """Чекати поки хоч один телефон підключиться. -> інфо (як у connected()) або None."""
-        if self._phone_event.wait(timeout):
-            phones = self.connected()
+    def wait_for_phone(self, timeout=None, dev_id=None):
+        """Чекати поки підключиться телефон (dev_id — саме цей). -> інфо (як у connected()) або None."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            phones = [p for p in self.connected() if dev_id in (None, p["id"])]
             if phones:
                 return phones[0]
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                return None
             self._phone_event.clear()
-        return None
+            # коротке очікування: подія могла прийти між connected() і clear()
+            self._phone_event.wait(0.5 if left is None else min(0.5, left))
 
     def rtt_ms(self, dev_id):
         c = self._controls.get(dev_id)

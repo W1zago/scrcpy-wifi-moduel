@@ -11,16 +11,16 @@ chcp 65001 >nul
 echo === Virtual USB Cable - AUTOSTART (double-click, no manual input) ===
 echo.
 
-REM ---- find python (python, fallback: py -3) ----
-set "PY="
-where python >nul 2>nul
-if not errorlevel 1 set "PY=python"
-if not defined PY (
-  where py >nul 2>nul
-  if not errorlevel 1 set "PY=py -3"
-)
+call :FINDPY
 if not defined PY goto :NOPYTHON
 
+REM ---- everything after the first argument, as typed ----
+set "REST="
+set "ALL=%*"
+if not defined ALL goto :DISPATCH
+for /f "tokens=1*" %%a in ("%ALL%") do set "REST=%%b"
+
+:DISPATCH
 REM ---- dispatch by first argument, default = auto ----
 if "%~1"=="" goto :HIDDEN
 if "%~1"=="debug" goto :AUTO
@@ -68,8 +68,14 @@ goto :DONE
 goto :DONE
 
 :UPDATE
-%PY% tools\auto_run.py --update %2 %3 %4 %5
-goto :DONE
+REM one block: cmd reads it whole, the update replaces this very file
+(
+  %PY% tools\auto_run.py --update %REST%
+  echo.
+  echo [AUTO] Press any key to close this window...
+  pause >nul
+  exit /b
+)
 
 :UPDATECHECK
 %PY% tools\auto_run.py --update-check
@@ -77,17 +83,17 @@ goto :DONE
 
 :REMOTE
 REM phone on any network (mobile data): via Tailscale, or the tunnel app with --tunnel-app
-%PY% tools\auto_run.py --tunnel %2 %3 %4 %5
+%PY% tools\auto_run.py --tunnel %REST%
 goto :DONE
 
 :REMOTEPAIR
 REM once, phone connected over USB or the same Wi-Fi
-%PY% tools\auto_run.py --tunnel-pair %2 %3 %4 %5
+%PY% tools\auto_run.py --tunnel-pair %REST%
 goto :DONE
 
 :RELAY
 REM your own relay servers: START.bat relay [add HOST:PORT KEY ^| remove HOST:PORT]
-%PY% tools\auto_run.py --relay %2 %3 %4
+%PY% tools\auto_run.py --relay %REST%
 goto :DONE
 
 :CUSTOM
@@ -124,13 +130,7 @@ echo.
 echo [AUTO] Refreshing PATH for this session...
 for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"`) do set "FRESHPATH=%%p"
 if defined FRESHPATH set "PATH=%FRESHPATH%;%PATH%"
-set "PY="
-where python >nul 2>nul
-if not errorlevel 1 set "PY=python"
-if not defined PY (
-  where py >nul 2>nul
-  if not errorlevel 1 set "PY=py -3"
-)
+call :FINDPY
 if defined PY (
   echo [AUTO] Python installed successfully, continuing...
   echo.
@@ -160,3 +160,14 @@ echo [AUTO] Then double-click START.bat again.
 echo [AUTO] Press any key to close this window...
 pause >nul
 exit /b 1
+
+:FINDPY
+REM ---- find python (python, fallback: py -3) ----
+REM run it, "where" is not enough: Windows ships a python.exe stub that only opens the Store
+set "PY="
+python -c "" >nul 2>nul
+if not errorlevel 1 set "PY=python"
+if defined PY exit /b 0
+py -3 -c "" >nul 2>nul
+if not errorlevel 1 set "PY=py -3"
+exit /b 0

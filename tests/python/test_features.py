@@ -134,6 +134,11 @@ class SupervisorTest(unittest.TestCase):
         rc, started, _ = self._run([1])
         self.assertEqual((rc, len(started)), (1, 1))
 
+    def test_quick_error_after_reconnect_is_another_attempt(self):
+        rc, started, events = self._run([2, 1, 0])
+        self.assertEqual((rc, len(started)), (0, 3))
+        self.assertEqual(self._run([2, 1, 1, 1], max_restarts=2)[0], 1)
+
     def test_disconnect_then_reconnect(self):
         rc, started, events = self._run([2, 0])
         self.assertEqual(rc, 0)
@@ -221,6 +226,54 @@ class UiSessionTest(_TempHistory):
         s.report_device({"kind": "lan", "ip": "10.0.0.1", "port": 5555, "name": "Pixel"})
         found = [d for e, d in self.events if e == "device-found"]
         self.assertEqual(len(found), 1)
+
+    def test_tailscale_phones_are_listed(self):
+        peers = [{"os": "android", "ip": "100.101.1.2", "name": "a34", "online": True},
+                 {"os": "android", "ip": "100.101.1.3", "name": "rebooted", "online": True},
+                 {"os": "android", "ip": "100.101.1.4", "name": "off", "online": False},
+                 {"os": "linux", "ip": "100.101.1.5", "name": "laptop", "online": True}]
+        s = self._session()
+        with mock.patch.object(ui_backend.tailscale, "status", lambda: {"peers": peers}), \
+                mock.patch.object(ui_backend, "_tcp_port_open",
+                                  lambda ip, port, t: ip == "100.101.1.2"):
+            s._scan_tailscale()
+        found = [(d["kind"], d["ip"], d["port"], d["state"]) for e, d in self.events
+                 if e == "device-found"]
+        self.assertEqual(found, [("tailscale", "100.101.1.2", 5555, "device"),
+                                 ("tailscale", "100.101.1.3", 5555, "no_adb")])
+
+    def test_recent_tailscale_phone_is_not_duplicated(self):
+        history.record_connection("100.101.1.2", 5555, "a34")
+        peers = [{"os": "android", "ip": "100.101.1.2", "name": "a34", "online": True}]
+        s = self._session()
+        with mock.patch.object(ui_backend.tailscale, "status", lambda: {"peers": peers}), \
+                mock.patch.object(ui_backend, "_tcp_port_open", lambda *a: True):
+            s._report_recent()
+            s._scan_tailscale()
+        self.assertEqual([e for e, _d in self.events], ["device-found"])
+
+    def test_scan_without_tailscale_is_silent(self):
+        s = self._session()
+        with mock.patch.object(ui_backend.tailscale, "status", lambda: None):
+            s._scan_tailscale()
+        self.assertEqual(self.events, [])
+
+    def test_tailscale_connect_does_not_sweep_ports(self):
+        s = self._session()
+        with mock.patch.object(ui_backend, "adb_connect_fast", lambda *a, **k: False), \
+                mock.patch.object(ui_backend, "explain_connect_failure", lambda ip, port: "why"), \
+                mock.patch.object(ui_backend, "_find_connect_port_after_pair") as sweep:
+            s.connect("100.101.1.2", 5555)
+        sweep.assert_not_called()
+        self.assertEqual(self.events[-1][1]["error"], "why")
+
+    def test_tailscale_errors_and_quality(self):
+        with mock.patch.object(adb, "adb_devices", lambda: []), \
+                mock.patch.object(adb, "_tcp_port_open", lambda *a: False):
+            self.assertIn("remote-pair", adb.explain_connect_failure("100.101.1.2", 5555))
+        fast = {"ok": True, "rtt_avg": 5, "loss": 0}
+        self.assertEqual(quality.quality_args_for("auto", "100.101.1.2", lambda ip: fast)[1], "medium")
+        self.assertEqual(quality.quality_args_for("auto", "192.168.0.5", lambda ip: fast)[1], "high")
 
     def test_port_candidates_order(self):
         history.record_connection("10.0.0.1", 37000)

@@ -121,6 +121,10 @@ data class PairConfig(
     val adbdPort: Int,
     val relays: List<RelayServer> = emptyList(),
 ) {
+    /** Те саме спарювання з тим самим ПК (могли змінитись лише адреси). */
+    fun samePairing(o: PairConfig): Boolean =
+        fingerprint == o.fingerprint && dev == o.dev && secret == o.secret
+
     fun toLink(): String {
         fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
         return "scrcpywifi://pair?v=${TunnelProtocol.VERSION}&h=${enc(hosts.joinToString(","))}" +

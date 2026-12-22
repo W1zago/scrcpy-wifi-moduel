@@ -5,6 +5,7 @@ adbd — локальний ехо-сервер. Усе на 127.0.0.1.
 """
 import asyncio
 import hashlib
+import os
 import socket
 import ssl
 import sys
@@ -455,12 +456,19 @@ class RemoteFlowTest(unittest.TestCase):
 
         cache = self.dir / "cache"
         with mock.patch.object(remote, "TUNNEL_DIR", cache), \
+                mock.patch.object(remote, "local_apks", lambda: []), \
                 mock.patch.object(remote, "_current_version", lambda: "9.9.9"), \
                 mock.patch.object(remote, "_http_get_json", fake_json), \
                 mock.patch.object(remote, "_download", fake_dl):
             path = remote.download_apk()
             self.assertEqual(path, cache / "scrcpy-wifi-tunnel.apk")
             self.assertEqual(remote.find_apk(), path)  # далі береться з кешу, без мережі
+            # програму на ПК оновили: стара програма для телефону вже не підходить...
+            with mock.patch.object(remote, "_current_version", lambda: "10.0.0"):
+                self.assertIsNone(remote.find_apk())
+                # ...але без інтернету краще вона, ніж нічого
+                with mock.patch.object(remote, "download_apk", lambda: None):
+                    self.assertEqual(remote.obtain_apk(auto_yes=True), path)
         self.assertEqual(len(asked), 1)
 
     def test_download_apk_rejects_non_apk_and_falls_back(self):
@@ -489,12 +497,58 @@ class RemoteFlowTest(unittest.TestCase):
                 mock.patch.object(remote, "adb_devices", lambda: [("ABC123", "device", "usb")]), \
                 mock.patch.object(remote, "find_apk", lambda: None), \
                 mock.patch.object(remote, "download_apk", lambda: None), \
+                mock.patch.object(remote, "TUNNEL_DIR", self.dir / "empty"), \
                 mock.patch.object(remote, "global_ipv6_addresses", lambda: []), \
                 mock.patch.object(remote, "lan_ipv4_address", lambda: "192.168.1.10"):
             rc = remote.app_pair_main(self._args(yes=True))
         self.assertEqual(rc, 1)
         self.assertFalse(any("am start" in " ".join(map(str, c)) for c in self.cmds))
         self.assertEqual(self.state.devices(), [])  # невдала спроба не лишає запису
+
+    def test_pair_with_unmatched_pick_stops(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        for main in (remote.app_pair_main, remote.ts_pair_main):
+            with mock.patch.object(remote, "TunnelState", lambda: self.state), \
+                    mock.patch.object(remote.shutil, "which", lambda n: n), \
+                    mock.patch.object(remote.tailscale, "status", lambda: None), \
+                    mock.patch.object(remote, "run", self._fake_run), \
+                    mock.patch.object(remote, "adb_devices", lambda: [("ABC123", "device", "usb")]):
+                self.assertEqual(main(self._args(pick="OTHER")), 2)
+        self.assertFalse(any(c[:2] == ["adb", "-s"] for c in self.cmds))  # чужий телефон не чіпали
+        self.assertEqual(self.state.devices(), [])
+
+    def test_serve_pick(self):
+        from unittest import mock
+        from scrcpy_wifi import remote
+        a, b = self.state.new_device("Pixel 9"), self.state.new_device("Galaxy")
+        devs = self.state.devices()
+        for pick in ("galaxy", b["id"], str(b["local_port"]), f"127.0.0.1:{b['local_port']}"):
+            self.assertEqual(remote._match_paired(devs, pick)["id"], b["id"])
+        with mock.patch.object(remote, "TunnelState", lambda: self.state), \
+                mock.patch.object(remote.shutil, "which", lambda n: n):
+            self.assertEqual(remote.app_serve_main(self._args(pick="nope")), 2)
+
+        class Fake:
+            _phone_event = threading.Event()
+
+            def connected(self):
+                return [{"id": a["id"]}]
+        wait = tunnel.TunnelServer.wait_for_phone
+        self.assertEqual(wait(Fake(), timeout=0.1)["id"], a["id"])
+        self.assertIsNone(wait(Fake(), timeout=0.1, dev_id=b["id"]))
+
+    def test_pairing_link_is_masked_in_log(self):
+        from scrcpy_wifi import common
+        text = common.mask_secrets("am start -d 'scrcpywifi://pair?v=1&k=SECRET&r=h:1:PASS' -n x")
+        self.assertEqual(text, "am start -d 'scrcpywifi://pair?***' -n x")
+
+    @unittest.skipIf(os.name == "nt", "права доступу — лише Linux/macOS")
+    def test_secret_files_are_private(self):
+        self.state.ensure_cert()
+        self.state.new_device("x")
+        for p in (self.state.key_path, self.state.devices_path):
+            self.assertEqual(p.stat().st_mode & 0o777, 0o600)
 
     def test_serve_without_pairing_explains(self):
         from unittest import mock

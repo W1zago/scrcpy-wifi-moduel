@@ -22,10 +22,13 @@ def adb_devices():
     for line in out.splitlines():
         if "List of devices" in line or not line.strip():
             continue
-        m = re.split(r"\s+", line.strip(), maxsplit=1)
-        if len(m) < 2:
+        # Серійник mDNS може містити пробіл: 'adb-R58M-x (2)._adb-tls-connect._tcp'
+        m = (re.match(r"(.+?)\s+((?:device|offline|unauthorized|authorizing|connecting|recovery|"
+                      r"sideload|bootloader|host|rescue|no permissions)\b.*)", line.strip())
+             or re.match(r"(\S+)\s+(.+)", line.strip()))
+        if not m:
             continue
-        serial, rest = m[0], m[1]
+        serial, rest = m.groups()
         if rest.startswith("device"):
             state = "device"
         elif "offline" in rest:
@@ -35,10 +38,16 @@ def adb_devices():
         else:
             state = rest.split()[0]
         tm = re.search(r"transport:(\w+)", rest)
-        # Серійник без ":" і без поля transport: — це фізичний USB (старі adb не пишуть transport:).
-        transport = tm.group(1) if tm else ("tcp" if ":" in serial else "usb")
+        transport = tm.group(1) if tm else _transport_of(serial)
         devs.append((serial, state, transport))
     return devs
+
+
+def _transport_of(serial):
+    """tcp / emulator / usb за виглядом серійника (adb devices сам цього не пише)."""
+    if ":" in serial or serial.endswith("._tcp"):  # IP:порт або ім'я mDNS (Бездротове налагодження)
+        return "tcp"
+    return "emulator" if serial.startswith("emulator-") else "usb"
 
 
 def print_adb_devices():
@@ -49,19 +58,6 @@ def print_adb_devices():
     if not devs:
         log("  (empty - phone not connected)")
     return devs
-
-
-def _adb_shell(out_lines, cmd):
-    """Виконати adb shell ..., повернути stdout (або '' якщо USB-лінк мертвий)."""
-    try:
-        r = subprocess.run(["adb", "shell"] + cmd, capture_output=True, text=True,
-                           timeout=15, encoding="utf-8", errors="replace")
-        out = r.stdout or ""
-        if "no devices" in out or "device not found" in out or "device offline" in out:
-            return ""
-        return out
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return ""
 
 
 def _adb_shell_on(serial, args, timeout=6):
@@ -79,20 +75,22 @@ def _adb_shell_on(serial, args, timeout=6):
         return ""
 
 
-def detect_phone_ips():
+def detect_phone_ips(serial):
     """Зібрати ВСІ кандидати на IP телефону (порядок: спочатку wlan0, потім src з route).
+
+    serial — саме той телефон: без -s adb відмовляється, коли пристроїв кілька.
 
     ВАЖЛИВО: викликати ДО 'adb tcpip', поки USB-лінк живий — після перезапуску
     adbd в TCP-режим 'adb shell' вже не працює і можна схопити сміття на кшталт
     шлюзу мобільної підмережі (10.x.x.1), до якого connect висить до таймауту.
     """
     cands = []
-    out = _adb_shell(None, ["ip", "addr", "show", "wlan0"])
+    out = _adb_shell_on(serial, ["shell", "ip", "addr", "show", "wlan0"], timeout=15)
     for m in re.finditer(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", out):
         ip = m.group(1)
         if _is_usable_lan(ip) and ip not in cands:
             cands.append(ip)
-    out = _adb_shell(None, ["ip", "route"])
+    out = _adb_shell_on(serial, ["shell", "ip", "route"], timeout=15)
     for m in re.finditer(r"src\s+(\d+\.\d+\.\d+\.\d+)", out):
         ip = m.group(1)
         if _is_usable_lan(ip) and ip not in cands:
@@ -310,9 +308,11 @@ def _host_answers_ping(ip):
 def explain_connect_failure(ip, port):
     """Чому не вдалося підключитись до ip:port — одне конкретне речення з порадою."""
     import ipaddress
+    from .tailscale import is_tailscale_ip
+    via_tailscale = is_tailscale_ip(ip)
     try:
         addr = ipaddress.ip_address(ip)
-        nets = get_local_subnets()
+        nets = [] if via_tailscale else get_local_subnets()
         if nets and not any(addr in n for n in nets):
             return (f"{ip} is not on this PC's network ({', '.join(str(n) for n in nets)}). "
                     "Connect the phone and PC to the same Wi-Fi (not a guest network, VPN off).")
@@ -328,6 +328,10 @@ def explain_connect_failure(ip, port):
     if state == "offline":
         return ("The phone shows as offline. Turn Wireless debugging off and on again on the "
                 "phone, then refresh.")
+    if via_tailscale and port and not _tcp_port_open(ip, port, 3.0):
+        return (f"ADB on the phone does not answer over Tailscale ({ip}:{port}). Check that Tailscale "
+                "is on on the phone. After a phone reboot connect it by USB once and run: "
+                "START.bat remote-pair")
     if port and not _tcp_port_open(ip, port, 1.0):
         if not _host_answers_ping(ip):
             return (f"The phone at {ip} does not respond. Make sure it is awake and on Wi-Fi, "

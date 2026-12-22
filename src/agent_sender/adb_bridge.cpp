@@ -129,35 +129,24 @@ void AdbBridge::adb_to_wan_loop() {
 #else
         ssize_t n = recv(adb_sock_, &hdr, sizeof(hdr), MSG_WAITALL);
 #endif
-        if (n <= 0) {
-            if (running_) {
-                fprintf(stderr, "[BRIDGE] adb recv header failed: %d\n",
-#ifdef _WIN32
-                        WSAGetLastError()
-#else
-                        errno
-#endif
-                );
-                // Спроба реконекту до adbd
-                std::this_thread::sleep_for(std::chrono::seconds(1));
-            }
-            continue;
-        }
-        if (n != sizeof(hdr)) {
-            fprintf(stderr, "[BRIDGE] short header: %d\n", n);
-            continue;
+        // Після обриву або збитої розмітки потік adbd не відновити: починаємо сесію заново
+        if (n != (int)sizeof(hdr)) {
+            end_session(n == 0 ? "adbd closed the connection" : "adb recv header failed");
+            break;
         }
 
         // Валідація
         if (!adb_validate(&hdr)) {
             fprintf(stderr, "[BRIDGE] invalid ADB magic: cmd=0x%08X\n", hdr.command);
-            continue;
+            end_session("adb stream is out of sync");
+            break;
         }
 
         uint32_t data_len = letoh32(hdr.data_length);
         if (data_len > 256 * 1024) {
             fprintf(stderr, "[BRIDGE] data too large: %u\n", data_len);
-            continue;
+            end_session("adb stream is out of sync");
+            break;
         }
 
         // Читаємо data якщо є
@@ -169,8 +158,9 @@ void AdbBridge::adb_to_wan_loop() {
             n = recv(adb_sock_, data.data(), data_len, MSG_WAITALL);
 #endif
             if (n != (int)data_len) {
-                fprintf(stderr, "[BRIDGE] short data: %d vs %u\n", n, data_len);
-                continue;
+                fprintf(stderr, "[BRIDGE] short data: %d vs %u\n", (int)n, data_len);
+                end_session("adbd closed the connection");
+                break;
             }
             // Перевіряємо checksum
             uint32_t calc = adb_checksum(data.data(), data_len);
@@ -250,31 +240,24 @@ void AdbBridge::wan_to_adb_loop() {
 
     while (running_) {
         if (!recv_wan_packet(pkt)) {
-            if (running_) {
-                fprintf(stderr, "[BRIDGE] recv_wan failed\n");
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-            continue;
+            end_session("recv_wan failed");
+            break;
         }
         bytes_from_wan_ += pkt.size();
 
-        if (pkt.size() < sizeof(WanHeader) + sizeof(UsbIpHeaderBase)) {
+        if (pkt.size() < sizeof(UsbIpHeaderBase)) {
             fprintf(stderr, "[BRIDGE] wan packet too small: %zu\n", pkt.size());
             continue;
         }
 
         // Парсимо WanHeader
-        WanHeader wan = {};
-        memcpy(&wan, pkt.data(), sizeof(wan));
-        wan_header_ntoh(&wan);
+        // Без WAN header — чистий USBIP: PING від Receiver має лише 12 байтів
         size_t off = 0;
-        bool has_wan = false;
-        if (wan.magic == WAN_MAGIC) {
-            has_wan = true;
-            off = sizeof(WanHeader);
-        } else {
-            // Нема WAN header — чистий USBIP (для LAN)
-            off = 0;
+        if (pkt.size() >= sizeof(WanHeader) + sizeof(UsbIpHeaderBase)) {
+            WanHeader wan = {};
+            memcpy(&wan, pkt.data(), sizeof(wan));
+            wan_header_ntoh(&wan);
+            if (wan.magic == WAN_MAGIC) off = sizeof(WanHeader);
         }
 
         UsbIpHeaderBase* base = reinterpret_cast<UsbIpHeaderBase*>(pkt.data() + off);
@@ -316,7 +299,6 @@ void AdbBridge::wan_to_adb_loop() {
 
         } else if (cmd == USBIP_CMD_PING) {
             // Відповідаємо PONG
-            printf("[BRIDGE] PING -> PONG\n");
             UsbIpHeaderBase pong = {};
             pong.version = hton32(USBIP_VERSION);
             pong.command = hton32(USBIP_CMD_PONG);
@@ -341,8 +323,20 @@ void AdbBridge::wan_to_adb_loop() {
     printf("[BRIDGE] wan->adb thread stopped\n");
 }
 
+void AdbBridge::end_session(const char* why) {
+    if (!running_) return;
+    fprintf(stderr, "[BRIDGE] %s - ending the session\n", why);
+    if (wan_sock_ == -1) return;
+#ifdef _WIN32
+    shutdown((SOCKET)wan_sock_, SD_BOTH);
+#else
+    shutdown(wan_sock_, SHUT_RDWR);
+#endif
+}
+
 bool AdbBridge::send_wan_packet(const uint8_t* data, size_t len) {
     if (wan_sock_ == -1) return false;
+    std::lock_guard<std::mutex> lock(wan_send_mu_);
     // Framing: [len:4 BE][data]
     uint32_t be_len = hton32((uint32_t)len);
 #ifdef _WIN32

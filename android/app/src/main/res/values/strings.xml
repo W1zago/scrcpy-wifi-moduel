@@ -64,5 +64,11 @@
     <string name="relay_ok">Server %1$s works</string>
     <string name="relay_fail">Server %1$s added, but it does not answer right now: %2$s</string>
     <string name="relay_invalid">Bad server address: %1$s</string>
+    <string name="undo">Undo</string>
+    <string name="close">Close</string>
+    <string name="open_settings">Open settings</string>
+    <string name="replace_title">Replace the PC?</string>
+    <string name="replace_text">This phone is paired with %1$s. The new link pairs it with %2$s, and that PC will be able to control the phone. Continue only if you made this link yourself.</string>
+    <string name="replace_yes">Replace</string>
     <string name="relay_removed">Server %1$s removed</string>
 </resources>

@@ -6,6 +6,7 @@ import subprocess
 
 from .common import _decode_any, log
 from .net import get_adapter_info
+from .tailscale import is_tailscale_ip
 
 
 HOTSPOT_SUBNET = "192.168.137.0/24"  # стандартна підмережа хотспоту/ICS Windows
@@ -144,6 +145,10 @@ def decide_quality(args, adb_host, use_fake_adb):
         log("Custom --scrcpy-args given manually - leaving auto-quality alone.")
         return [], 30
     # auto
+    if is_tailscale_ip(adb_host):
+        prof = quality_args_for("auto", adb_host)[1]
+        extra, jitter, _label = QUALITY_PROFILES[prof]
+        return list(extra), jitter
     try:
         is_hs, reason = detect_hotspot(adb_host)
     except Exception:
@@ -193,6 +198,13 @@ def quality_args_for(preset, ip=None, measure=None):
     if not ip:
         return [], "high"
     m = (measure or measure_link)(ip)
+    if is_tailscale_ip(ip):
+        # Інтернет: вузьке місце — аплінк телефону, тому не вище medium (як у remote)
+        prof = pick_quality_profile(m["rtt_avg"], m["loss"]) if m.get("ok") else "medium"
+        if prof == "high":
+            prof = "medium"
+        log(f"Auto quality (Tailscale): RTT {m.get('rtt_avg')}ms -> '{prof}'.")
+        return list(QUALITY_PROFILES[prof][0]), prof
     if not m.get("ok"):
         log("Auto quality: no ping reply - keeping full quality.")
         return [], "high"

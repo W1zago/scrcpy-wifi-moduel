@@ -42,7 +42,7 @@
       <div id="update-progress" class="hidden w-full h-[3px] bg-surface-container-highest rounded-full overflow-hidden">
         <div id="update-progress-bar" class="h-full w-0 bg-primary rounded-full transition-all duration-200"></div>
       </div>
-      <button id="update-btn" type="button" class="w-full bg-primary-container hover:bg-primary text-on-primary-container border border-primary/20 rounded-xl py-2.5 text-label-md transition-colors duration-150 flex items-center justify-center gap-space-sm">
+      <button id="update-btn" type="button" class="w-full bg-primary-container hover:bg-primary text-on-primary-container border border-primary/20 min-h-12 rounded-xl py-2.5 text-label-md transition-colors duration-150 flex items-center justify-center gap-space-sm">
         <span class="material-symbols-outlined text-[18px]">download</span>
         <span id="update-btn-text"></span>
       </button>
@@ -64,9 +64,9 @@
           <span id="pc-name" class="text-headline-sm tracking-tight truncate"></span>
         </div>
         <p id="state-text" class="text-body-sm text-on-surface-variant"></p>
-        <div id="address-row" class="hidden items-start justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 mt-space-xs">
-          <span id="pc-address" class="font-mono text-mono-md text-on-surface break-all select-text"></span>
-          <button id="copy-btn" type="button" class="inline-flex items-center gap-1 text-label-sm text-on-surface-variant hover:text-primary transition-colors duration-150 shrink-0">
+        <div id="address-row" class="hidden items-start justify-between gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg pl-3 mt-space-xs">
+          <span id="pc-address" class="font-mono py-3.5 text-mono-md text-on-surface break-all select-text"></span>
+          <button id="copy-btn" type="button" class="inline-flex items-center gap-1 min-h-12 px-3 text-label-sm text-on-surface-variant hover:text-primary transition-colors duration-150 shrink-0">
             <span class="material-symbols-outlined text-[16px]">content_copy</span>
             <span id="copy-label" data-i18n="copy">Копіювати</span>
           </button>
@@ -130,8 +130,8 @@
       </div>
       <div class="flex gap-space-sm">
         <input id="pair-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="scrcpywifi://pair?…"
-               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
-        <button id="save-pair-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="save">Зберегти</button>
+               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 min-h-12 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+        <button id="save-pair-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant min-h-12 rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="save">Зберегти</button>
       </div>
     </section>
 
@@ -145,16 +145,16 @@
       <div id="relay-list" class="flex flex-col gap-space-xs"></div>
       <p id="relay-empty" class="hidden text-body-sm text-on-surface-variant" data-i18n="relays_empty"></p>
       <input id="relay-address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="my-vps.example.com:29556"
-             class="w-full min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+             class="w-full min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 min-h-12 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
       <div class="flex gap-space-sm">
         <input id="relay-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="пароль (якщо є)"
-               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
-        <button id="relay-add-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="relay_add">Додати</button>
+               class="flex-1 min-w-0 bg-surface-container-high border border-outline-variant focus:border-primary focus:ring-0 min-h-12 rounded-xl px-3 py-2.5 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant/60 transition-colors duration-150">
+        <button id="relay-add-btn" type="button" class="bg-surface-container-high hover:bg-surface-bright text-on-surface border border-outline-variant min-h-12 rounded-xl px-space-md py-2.5 text-label-md transition-colors duration-150 shrink-0" data-i18n="relay_add">Додати</button>
       </div>
     </section>
 
     <!-- Робота у фоні -->
-    <button id="battery-btn" type="button" class="hidden card-in w-full bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-space-md py-3 items-center justify-between transition-colors duration-150">
+    <button id="battery-btn" type="button" class="hidden card-in w-full bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant min-h-12 rounded-xl px-space-md py-3 items-center justify-between transition-colors duration-150">
       <span class="flex items-center gap-space-sm">
         <span class="material-symbols-outlined text-secondary text-[20px]">battery_saver</span>
         <span class="text-body-md" data-i18n="battery">Дозволити роботу у фоні</span>
@@ -173,14 +173,17 @@
   </main>
 
   <footer class="w-full bg-surface-container-low border-t border-outline-variant mt-auto">
-    <div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md py-space-xs">
+    <div class="max-w-md mx-auto flex justify-between items-center w-full px-space-md">
       <span class="text-label-sm text-on-surface-variant">Virtual USB Cable • scrcpy-wifi-module</span>
-      <button id="version-btn" type="button" class="text-label-sm text-primary flex items-center gap-1">
+      <button id="version-btn" type="button" class="min-h-12 min-w-12 pl-space-md text-label-sm text-primary flex items-center justify-end gap-1 shrink-0">
         <span class="material-symbols-outlined text-[14px]">update</span>
         <span id="version-text">ADB Wi-Fi</span>
       </button>
     </div>
   </footer>
+
+  <!-- Повідомлення (замість системних тостів) і «Скасувати» -->
+  <div id="notices" role="status" class="fixed inset-x-0 bottom-0 z-50 max-w-md mx-auto p-space-md flex flex-col gap-space-xs pointer-events-none"></div>
 
   <script src="motion.js"></script>
   <script src="app.js"></script>

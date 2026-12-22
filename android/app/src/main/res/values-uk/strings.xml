@@ -63,5 +63,11 @@
     <string name="relay_ok">Сервер %1$s працює</string>
     <string name="relay_fail">Сервер %1$s додано, але зараз він не відповідає: %2$s</string>
     <string name="relay_invalid">Неправильна адреса сервера: %1$s</string>
+    <string name="undo">Скасувати</string>
+    <string name="close">Закрити</string>
+    <string name="open_settings">Відкрити налаштування</string>
+    <string name="replace_title">Замінити ПК?</string>
+    <string name="replace_text">Телефон спарено з %1$s. Нове посилання спарує його з %2$s, і той ПК зможе керувати телефоном. Погоджуйтесь, лише якщо ви самі створили це посилання.</string>
+    <string name="replace_yes">Замінити</string>
     <string name="relay_removed">Сервер %1$s видалено</string>
 </resources>

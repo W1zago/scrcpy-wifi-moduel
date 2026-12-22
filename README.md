@@ -239,6 +239,9 @@ port is picked up via mDNS); close the scrcpy window to finish.
 
 - **Recent** — phones you connected before, one click to connect again
   (if the port changed after a reboot, it is found automatically).
+- **Phones in Tailscale** — Android phones that are online in your tailnet appear in the list too
+  (marked *Tailscale*), even on another network. If the card says ADB is off, connect the phone
+  once over USB and run `START.bat remote-pair`.
 - **Unlock** — wakes a locked phone and unlocks it over ADB, then checks that the lock
   screen is gone. Open the ⚙ (tune) button next to it to pick how the phone unlocks:
   - **PIN** (digits) or **Password** (any text) — swipe up, type it, Enter;
@@ -299,8 +302,8 @@ per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this 
 reachable from the internet on TCP `29555`: enable UPnP on the router, or forward the port and pass
 `--tunnel-host <public IP or DDNS>`. Behind CGNAT this direct path does not work: use your own relay (below). The app is a separate release file,
 `scrcpy-wifi-tunnel.apk`: `remote-pair --tunnel-app` installs it over ADB, downloading it from the
-latest release into `build/tunnel/` if needed (a local build in `android/app/build/outputs/apk/`
-is used first). You can also download the APK on the phone and install it by hand.
+release of your version into `build/tunnel/` if needed, and again after the PC program is updated
+(the newest local build in `android/app/build/outputs/apk/` is used first). You can also download the APK on the phone and install it by hand.
 ```bash
 START.bat remote-pair --tunnel-app
 START.bat remote --tunnel-app        # then tap "Connect" in the app
@@ -462,10 +465,12 @@ Linux:
 ```
 
 How it works: the updater fetches the latest GitHub Release for your OS
-(`win64.zip` / `linux.tar.gz`), stages it in a temp folder, backs up the
-current install to `backup_v<old>/`, then applies the files after the
-Python process exits (`apply_update.bat` / `apply_update.sh`) and writes
-the new version to the `VERSION` file.
+(`win64.zip` / `linux.tar.gz`), stages it in a temp folder, and after the
+Python process exits a script (`apply_update.bat` / `apply_update.sh`) backs up
+the program to `backup_v<old>/`, copies the new files, removes the ones the new
+version no longer has and writes the `VERSION` file last. If some files cannot
+be replaced, it restores the old version and says so (details in
+`logs/update.log`). Your data in `build/` and `logs/` is not touched.
 
 **For maintainers — signing the phone app.** Android installs an update only
 if it is signed with the same key as the installed app. Run once:
