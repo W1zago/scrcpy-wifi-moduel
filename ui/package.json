@@ -1,6 +1,6 @@
 {
   "name": "scrcpy-wifi-cable",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Virtual USB Cable & scrcpy Wireless Manager UI",
   "main": "electron/main.js",
   "scripts": {

@@ -1,6 +1,6 @@
 ﻿; Inno Setup 6 script: Windows installer for scrcpy-wifi-module.
 ; Built by scripts/build_installer.py, which stages the files and passes:
-;   /DAppVersion=1.2.2 /DSourceDir=<staged files> /DOutputDir=<dist> /DOutputName=<file name without .exe>
+;   /DAppVersion=1.2.3 /DSourceDir=<staged files> /DOutputDir=<dist> /DOutputName=<file name without .exe>
 ;
 ; Installs for the current user only (no admin rights), into a folder the user can
 ; write to, so the in-app updater (tools/updater.py) can replace files later.

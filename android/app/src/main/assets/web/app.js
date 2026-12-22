@@ -266,7 +266,7 @@
   } else {
     // Перегляд у звичайному браузері (без телефона): демо-стан
     App.i18n({ not_paired_title: 'Не спарено', copy: 'Копіювати', copied: 'Скопійовано',
-      how_to: 'На ПК запустіть START.bat remote, потім натисніть «Підключити тунель» тут.' });
+      how_to: 'Ця програма потрібна, лише якщо у вас є власний сервер (relay) або ПК із публічною адресою. Якщо на телефоні й ПК є Tailscale, вона не потрібна: увімкніть Tailscale і запустіть на ПК START.bat remote. Для цієї програми запустіть на ПК START.bat remote --tunnel-app і натисніть «Підключити тунель».' });
     App.render({ paired: true, state: 'CONNECTED', pill: 'ПІДКЛЮЧЕНО', pcName: 'DESKTOP-WORK',
       stateText: 'Підключено до DESKTOP-WORK через 192.168.1.12', address: '192.168.1.12:8443',
       toggleText: 'Відключити тунель', showTraffic: true, active: 2, up: '142.8 MB', down: '18.4 MB',

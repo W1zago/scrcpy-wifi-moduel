@@ -3,7 +3,7 @@
     <string name="app_name">scrcpy-wifi tunnel</string>
     <string name="connect">Connect tunnel</string>
     <string name="disconnect">Disconnect tunnel</string>
-    <string name="not_paired">Not paired. Connect this phone to your PC (USB or the same Wi-Fi) and run START.bat remote-pair, or paste the pairing link below.</string>
+    <string name="not_paired">Not paired. Connect this phone to your PC (USB or the same Wi-Fi) and run START.bat remote-pair --tunnel-app, or paste the pairing link below.</string>
     <string name="paired_with">Paired with PC: %1$s</string>
     <string name="pc_addresses">PC addresses: %1$s (port %2$d)</string>
     <string name="state_stopped">Tunnel is off</string>
@@ -14,7 +14,7 @@
     <string name="adbd_ok">adb on this phone: ready (port %1$d)</string>
     <string name="adbd_missing">adb on this phone is NOT listening on port %1$d. After every reboot connect the phone to the PC once and run START.bat remote-pair.</string>
     <string name="traffic">Active: %1$d · sent %2$s · received %3$s</string>
-    <string name="how_to">On the PC run START.bat remote, then tap Connect tunnel here. Works from any network, including mobile data.</string>
+    <string name="how_to">You need this app only if you have your own server (relay) or a PC with a public address. If both the phone and the PC have Tailscale, you do not need it: turn on Tailscale and run START.bat remote on the PC. For this app, run START.bat remote --tunnel-app on the PC, then tap Connect tunnel.</string>
     <string name="battery">Allow running in the background</string>
     <string name="save_link">Save</string>
     <string name="link_saved">Paired with %1$s</string>

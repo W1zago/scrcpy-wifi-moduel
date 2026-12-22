@@ -49,7 +49,7 @@ used for mirroring.
 - 🔄 **State Persistence**: Remembers previously paired devices for background auto-reconnect.
 - 🌍 **Remote Mode via Tailscale**: Mirror a phone on mobile data or any other network. You need no server, no port forwarding, and it works behind CGNAT. The launcher finds the phone in your tailnet by itself.
 - 🛰️ **Your own relay (experimental)**: Behind CGNAT the tunnel app can go through a relay server that *you* run (`tools/relay_server.py`, one file, no dependencies). There is no public server. The relay only sees encrypted bytes. Add servers in the PC window and in the phone app.
-- 📲 **Tunnel App (experimental)**: A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release file (`scrcpy-wifi-tunnel.apk`); `remote-pair --tunnel-app` downloads it and installs it over ADB when needed, and the PC window offers to update it.
+- 📲 **Tunnel App (experimental, most people do not need it)**: With Tailscale you can skip it; you need it **only if you have your own server** (relay) or a PC with a public address. A small Android app (Kotlin, no dependencies) that opens a TLS reverse tunnel to the PC, for setups without Tailscale. It is a separate release file (`scrcpy-wifi-tunnel.apk`); `remote-pair --tunnel-app` downloads it and installs it over ADB when needed, and the PC window offers to update it.
 - 📦 **Installers and archives**: Each release has a Windows installer (`setup.exe`), a Linux installer (`.run`), plain archives (`.zip` / `.tar.gz`) if you'd rather unpack it yourself, and the phone app (`.apk`).
 - ⬆️ **In-app updates**: The window checks GitHub Releases on start and installs a new version in one click.
 - 🪟 **No console window**: On Windows the program starts hidden and writes its log to `logs\`. Only one copy runs at a time: a second click brings the open window to the front.
@@ -296,6 +296,9 @@ no open ports, and it works behind CGNAT as well.
 - If no direct path through the NAT can be found, Tailscale relays the traffic through its
   DERP servers. It still works, just with a bit more latency. The launcher shows which path is used.
 
+> **Do you need the tunnel app?** With Tailscale on both devices, no: `START.bat remote` works without it.
+> You need it **only if you have your own server** (relay) or a PC with a public address.
+
 **Alternative without Tailscale: the tunnel app (`--tunnel-app`) — experimental.** A small
 Android app (`android/`) connects **to the PC** over TLS (PC certificate pinned in the app, plus a
 per-phone HMAC key), and the launcher exposes it as `127.0.0.1:15555`. For this the PC must be
@@ -359,7 +362,7 @@ Get the latest version from the **[Releases page](https://github.com/W1zago/scrc
 | `scrcpy-wifi-module-win64.zip` | Windows archive: unpack anywhere and run `START.bat` |
 | `scrcpy-wifi-module-linux-installer.run` | **Linux installer**: `sh scrcpy-wifi-module-linux-installer.run` (see [7. Linux](#7-linux-debianubuntu-and-arch)) |
 | `scrcpy-wifi-module-linux.tar.gz` | Linux archive: unpack anywhere and run `./START.sh` |
-| `scrcpy-wifi-tunnel.apk` | 🧪 Phone app for remote mode without Tailscale (`--tunnel-app`). Optional: `remote-pair --tunnel-app` installs it for you |
+| `scrcpy-wifi-tunnel.apk` | 🧪 Phone app for remote mode without Tailscale (`--tunnel-app`). **Needed only if you have your own server (relay) or a PC with a public address.** Optional: `remote-pair --tunnel-app` installs it for you |
 
 Every option is the same program: the installers only unpack it, add shortcuts and an uninstaller.
 The in-app updater works for all of them.
@@ -490,8 +493,8 @@ workflow builds the APK, runs its unit tests and attaches it to the release.
 (and `ui/package.json`), commit, then push a matching tag:
 
 ```bash
-git tag v1.2.2
-git push origin v1.2.2
+git tag v1.2.3
+git push origin v1.2.3
 ```
 
 `.github/workflows/release.yml` runs the C++ and Python tests on Windows and Linux,
